@@ -84,6 +84,35 @@ authentifie les utilisateurs. Pour un essai local sans proxy, dans
 [docker/docker-compose.yml](docker/docker-compose.yml) : passer `AUTH_ENABLED` à `"false"` et décommenter
 `ports`. La documentation est alors sur <http://localhost:8000/docs>.
 
+### Utilisateur du conteneur et droits sur `models` et `scripts`
+
+Les modèles et scripts sont montés depuis l'hôte (`algorithms/models`, `algorithms/scripts`). Pour les
+publier par l'API, l'utilisateur de l'API doit pouvoir y écrire. Il se choisit avec `PUID` et `PGID`
+(10001 par défaut).
+
+**Docker avec root** : indiquer l'UID et le GID du propriétaire des dossiers.
+
+```bash
+PUID=$(id -u) PGID=$(id -g) docker compose -f docker/docker-compose.yml up -d --build
+```
+
+**Docker rootless** : le root du conteneur correspond à l'utilisateur de l'hôte qui lance Docker.
+
+```bash
+PUID=0 PGID=0 docker compose -f docker/docker-compose.yml up -d --build
+```
+
+Pour ne pas répéter ces variables, les écrire dans `docker/.env` (`PUID=0` et `PGID=0` sur deux lignes).
+
+- Créer les dossiers sur l'hôte **avant** le premier démarrage, sinon Docker les crée lui-même (au nom de
+  root avec Docker classique).
+- Au démarrage, `/state` et `/results` sont attribués à `PUID:PGID`. Les droits de `/algorithms` ne sont
+  jamais modifiés ; un avertissement apparaît dans les logs si `models` ou `scripts` n'est pas accessible
+  en écriture.
+- `PUID=0` avec un Docker **non** rootless fait tourner l'API, les jobs et les scripts publiés avec le vrai
+  root : à éviter.
+- Les données de `/data` doivent être lisibles par cet utilisateur.
+
 > La page `/docs` charge Swagger UI depuis un CDN : elle ne s'affiche pas sur un réseau fermé.
 
 ## Authentification et droits
@@ -180,11 +209,12 @@ curl -i -X POST http://localhost:8000/schedules \
 | `JOB_TIMEOUT_SECONDS` | `3600` | durée maximale d'un job |
 | `SCHEDULER_ENABLED` | `true` | active le planificateur |
 | `TZ` | UTC (`Europe/Paris` dans le compose) | fuseau du serveur |
+| `PUID`, `PGID` | `10001` | utilisateur de l'API dans le conteneur ; `0` en Docker rootless |
 | `LOG_LEVEL` | `INFO` | niveau de journalisation |
 
 La liste complète est dans [CLAUDE.md](CLAUDE.md), section 7.
 
-Volumes : `/algorithms` (à rendre accessible en écriture à l'UID 10001 pour publier par l'API), `/data`
+Volumes : `/algorithms` (accessible en écriture à `PUID:PGID` pour publier par l'API), `/data`
 (données d'entrée), `/results`, `/state`.
 
 ## Développement

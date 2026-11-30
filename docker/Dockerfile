@@ -10,7 +10,9 @@ ENV QT_QPA_PLATFORM=offscreen \
     ALGORITHMS_DIR=/algorithms \
     RESULTS_DIR=/results \
     STATE_DIR=/state \
-    BACKEND=qgis
+    BACKEND=qgis \
+    PUID=10001 \
+    PGID=10001
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-venv python3-pip tzdata \
@@ -27,11 +29,13 @@ RUN pip install --no-cache-dir .
 
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh \
+    && command -v setpriv \
     && useradd --create-home --uid 10001 qps \
     && mkdir -p /algorithms/models /algorithms/scripts /data /results /state \
     && chown -R qps:qps /algorithms /results /state
 
-USER qps
+# Pas d'instruction USER : l'entrypoint démarre en root puis bascule vers PUID:PGID (10001 par défaut).
+# PUID=0 conserve root (Docker rootless).
 VOLUME ["/algorithms", "/data", "/results", "/state"]
 EXPOSE 8000
 

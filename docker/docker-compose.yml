@@ -15,6 +15,11 @@ services:
     # ports:
     #   - "8000:8000"
     environment:
+      # Utilisateur de l'API, à définir dans le shell ou dans docker/.env :
+      #  - Docker avec root : UID/GID du propriétaire des dossiers algorithms/models et scripts (`id -u`, `id -g`) ;
+      #  - Docker rootless : PUID=0 et PGID=0 (root du conteneur = utilisateur de l'hôte).
+      PUID: "${PUID:-10001}"
+      PGID: "${PGID:-10001}"
       # Fuseau du serveur : cron, dates `at` sans décalage et dates renvoyées par l'API. UTC si absent.
       TZ: "Europe/Paris"
       ENABLED_PROVIDERS: "native,gdal,model,script"
@@ -28,8 +33,8 @@ services:
       # `Location` et l'OpenAPI sont générés en http:// (mixed content dans Swagger UI).
       # PUBLIC_BASE_URL: "https://processing.example.org"
     volumes:
-      # Modèles/scripts, rechargés à chaud. Pour POST/PUT/DELETE /oapi/processes, le dossier doit être
-      # accessible en écriture à l'UID 10001 (sur l'hôte : chown -R 10001 algorithms).
+      # Modèles/scripts, rechargés à chaud. Pour POST/PUT/DELETE /oapi/processes, les dossiers models et
+      # scripts doivent être accessibles en écriture à PUID:PGID (voir ci-dessus).
       - ../algorithms:/algorithms
       - ../data:/data:ro            # données d'entrée
       - results:/results

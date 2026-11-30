@@ -229,9 +229,13 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 - **Le contexte de build est la racine du dépôt** (le Dockerfile copie `app/` et `pyproject.toml`) :
   `docker build -f docker/Dockerfile -t processing_server:dev .` (et non `cd docker && docker build .`).
 - Variables obligatoires : `QT_QPA_PLATFORM=offscreen`, `QGIS_PREFIX_PATH`.
-- Utilisateur **non-root** dans le conteneur.
-- Volumes : `/algorithms` (modèles/scripts, **rechargés à chaud** ; en écriture pour l'UID 10001 si la
-  publication par API est utilisée), `/data` (entrées),
+- Utilisateur de l'API **non-root par défaut**, choisi par `PUID`/`PGID`. Pas d'instruction `USER` :
+  `docker/entrypoint.sh` démarre en root, attribue `/state` et `/results` à `PUID:PGID`, puis bascule avec
+  `setpriv`. `PUID=0` conserve root : cas du **Docker rootless**, où root du conteneur = utilisateur de
+  l'hôte. L'entrypoint ne modifie **jamais** les droits de `/algorithms` (fichiers de l'hôte) ; avec
+  `--user`, `PUID`/`PGID` sont ignorés. `entrypoint.sh` reste en fins de ligne LF (`.gitattributes`).
+- Volumes : `/algorithms` (modèles/scripts, **rechargés à chaud** ; `models` et `scripts` en écriture pour
+  `PUID:PGID` si la publication par API est utilisée), `/data` (entrées),
   `/results` (sorties), `/state` (base d'état si SQLite).
 - `docker/docker-compose.yml` de référence : un service `api` (les jobs sont des sous-process
   de ce conteneur au jalon 1) et deux volumes nommés `results` et `state`.
@@ -263,6 +267,7 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 | `SCHEDULER_TICK_SECONDS` | `15` | Période de vérification des échéances |
 | `SCHEDULE_MIN_INTERVAL_SECONDS` | `60` | Intervalle minimal d'une planification `everySeconds` |
 | `LOG_LEVEL` | `INFO` | Niveau de logs applicatifs |
+| `PUID`, `PGID` | `10001` | Image Docker : UID/GID de l'API (`0` = root, Docker rootless), lus par l'entrypoint |
 | `TZ` | UTC dans l'image, `Europe/Paris` dans le compose | Fuseau horaire du serveur (cron, dates lues et renvoyées) ; sous Windows, fuseau du système |
 | `PUBLIC_BASE_URL` | (vide) | URL publique (`https://...`), **à renseigner derrière un reverse proxy TLS** ; sinon déduite de la requête |
 
@@ -383,6 +388,11 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
   conserver ce dépôt et son historique plutôt que d'en créer un nouveau.
 - 2026-11-30 — La validation du jeton Bearer Azure AD et les listes `ALLOWED_USERS`/`ALLOWED_GROUPS` de la
   0.2 ne sont pas reprises : conséquence du §13.2 (identité fournie par le reverse proxy).
+- 2026-11-30 — Utilisateur du conteneur configurable (`PUID`/`PGID`, bascule dans l'entrypoint) — le
+  service doit pouvoir écrire dans `models` et `scripts` montés depuis l'hôte, en Docker avec root
+  (UID choisi) comme en Docker rootless (root du conteneur). Écarté : la seule directive compose `user:`,
+  qui laisse les volumes `state` et `results` à l'ancien propriétaire. Complète la décision du 2026-11-25
+  sur l'UID 10001, qui reste le défaut.
 - 2026-11-30 — Écarté : exposer les enum des modèles en `string` (libellés). Une entrée enum QGIS vaut un **indice à
   partir de zéro** (documentation de la console Processing) ; le plugin client envoie des indices.
 - 2026-11-30 — Enum décrits en `integer` ou `string` selon `usesStaticStrings` — les enum à chaînes statiques étaient
@@ -393,6 +403,8 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 
 - Un plugin configuré en OAuth2/Bearer suppose un proxy qui valide le jeton et pose les en-têtes : non
   vérifié.
+- `PUID`/`PGID` (2026-11-30) : image non construite ; ni le Docker avec root ni le Docker rootless ne sont
+  vérifiés.
 
 ### État de vérification (2026-11-25)
 - ✅ Testé (pytest, backend stub, 43 tests) : préfixe `/oapi` (et absence des anciens chemins), routes OGC, `%3A`,
