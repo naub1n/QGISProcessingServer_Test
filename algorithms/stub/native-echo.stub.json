@@ -1,0 +1,14 @@
+{
+  "id": "native:echo",
+  "title": "Echo (stub)",
+  "description": "Processus factice pour le développement sans QGIS (BACKEND=stub).",
+  "keywords": ["stub"],
+  "inputs": {
+    "text": {"title": "Texte", "minOccurs": 1, "maxOccurs": 1, "schema": {"type": "string"}},
+    "delay": {"title": "Délai (s)", "minOccurs": 0, "maxOccurs": 1, "schema": {"type": "number", "minimum": 0}},
+    "fail": {"title": "Forcer l'échec", "minOccurs": 0, "maxOccurs": 1, "schema": {"type": "boolean"}}
+  },
+  "outputs": {
+    "echo": {"title": "Écho des entrées", "schema": {"type": "object"}}
+  }
+}

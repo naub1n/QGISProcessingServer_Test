@@ -1,0 +1,40 @@
+# Lancer depuis la racine du projet :
+#   docker compose -f docker/docker-compose.yml up --build
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: qgis-processing-server:dev
+    # SÉCURITÉ : l'identité vient des en-têtes X-Forwarded-User / X-User-Groups. Ne publiez PAS le
+    # port 8000 en production : n'importe qui pourrait forger ces en-têtes. Joignez l'API uniquement
+    # via le reverse proxy (réseau Docker partagé), qui doit écraser ces en-têtes.
+    expose:
+      - "8000"
+    # Test local sans proxy (avec AUTH_ENABLED: "false") :
+    # ports:
+    #   - "8000:8000"
+    environment:
+      # Fuseau du serveur : cron, dates `at` sans décalage et dates renvoyées par l'API. UTC si absent.
+      TZ: "Europe/Paris"
+      ENABLED_PROVIDERS: "native,gdal,model,script"
+      MAX_CONCURRENT_JOBS: "2"
+      ADMIN_GROUPS: "admin"          # groupes/rôles admin (liste séparée par des virgules, sensible à la casse)
+      AUTH_ENABLED: "true"           # "false" = dev : sans X-Forwarded-User, utilisateur anonyme admin
+      # "true" = seuls les admins publient des modèles/scripts. "false" = tout utilisateur authentifié
+      # (publier un script = exécuter du code sur le serveur).
+      PUBLISH_ADMIN_ONLY: "false"
+      # Derrière un reverse proxy TLS (Traefik, nginx...) : À RENSEIGNER, sinon les liens,
+      # `Location` et l'OpenAPI sont générés en http:// (mixed content dans Swagger UI).
+      # PUBLIC_BASE_URL: "https://processing.example.org"
+    volumes:
+      # Modèles/scripts, rechargés à chaud. Pour POST/PUT/DELETE /oapi/processes, le dossier doit être
+      # accessible en écriture à l'UID 10001 (sur l'hôte : chown -R 10001 algorithms).
+      - ../algorithms:/algorithms
+      - ../data:/data:ro            # données d'entrée
+      - results:/results
+      - state:/state
+
+volumes:
+  results:
+  state:

@@ -1,305 +1,234 @@
-# QGIS Processing Server - Test
+# QGIS Processing Server
 
-Ce service fonctionne avec le plugin QGIS [QGISProcessingServerPlugin](https://github.com/naub1n/QGISProcessingServerPlugin).
+Service qui expose les algorithmes **QGIS Processing** (natifs, GDAL, modèles `.model3`, scripts Python)
+par une API **OGC API – Processes**. Il permet de :
 
-## Utilisation
+- **publier** des modèles et des scripts, sans redémarrer le service ;
+- **exécuter** un algorithme de manière asynchrone (jobs) ;
+- **planifier** une exécution (cron, intervalle ou date unique).
 
-### Planifier un job
+Il fonctionne avec le plugin QGIS
+[QGISProcessingServerPlugin](https://github.com/naub1n/QGISProcessingServerPlugin).
+
+> ## ⚠️ La version 0.3 change complètement le fonctionnement côté serveur
+>
+> La version 0.3 est une **réécriture complète**. Les versions 0.1 et 0.2 reposaient sur **pygeoapi** et un
+> conteneur « worker » séparé ; la 0.3 est une application **FastAPI** sur mesure. La configuration, une
+> partie de l'API et le stockage changent : voir [Passer de la 0.2 à la 0.3](#passer-de-la-02-à-la-03).
+> Le plugin doit également être en version 0.3.
+
+## Pourquoi pygeoapi a été abandonné
+
+pygeoapi posait trop de difficultés pour ce besoin :
+
+- le catalogue et le document OpenAPI sont figés au démarrage : un modèle ou un script publié
+  n'apparaissait qu'après un **redémarrage** (d'où un mécanisme de redémarrage planifié, avec refus des
+  exécutions pendant ce temps) ;
+- il fallait **générer la configuration** (un processus par algorithme) avec un appel
+  `qgis_process help` par algorithme, soit quelques secondes chacun, et gérer un cache ;
+- la liste des processus et des jobs n'avait **ni `offset` ni lien `next`** ;
+- le cloisonnement par utilisateur demandait de dériver les gestionnaires de jobs, de contourner la perte du
+  contexte de requête entre threads et de **modifier pygeoapi à l'exécution** (monkeypatch) pour exposer
+  les paramètres et la planification des jobs ;
+- ces adaptations dépendaient de la version de pygeoapi et pouvaient casser sans erreur visible.
+
+## Fonctionnement
 
 ```
-curl --location --request POST 'http://localhost:8080/schedules' \
---header 'Content-Type: application/json' \
---data '{
-    "id": "test",
-    "process_id": "qgis",
-    "trigger": "cron",
-    "trigger_args": {
-      "minute": "*/2"
-    },
-    "inputs": {
-        "algorithm":"native:httprequest",
-        "parameters":
-        { 
-            "AUTH_CONFIG" : "", 
-            "DATA" : "", 
-            "FAIL_ON_ERROR" : true, 
-            "METHOD" : 0, 
-            "URL" : "https://qgis.github.io/qgis-uni-navigation/logo.svg" }
-    },
-    "enabled": true
-  }'
+Client ──HTTP──> API FastAPI ──> file de jobs ──> sous-process qgis_process ──> résultats
+                    │  ▲
+                    │  └── registre des algorithmes (introspection PyQGIS, rechargé à chaud)
+                    ▼
+              SQLite (jobs, planifications) <── planificateur
 ```
 
-### Lister les planification
+- **Un seul conteneur**, basé sur l'image QGIS LTR (`qgis/qgis:3.40.8`).
+- L'API décrit les algorithmes par **introspection PyQGIS** : types, valeurs par défaut, énumérations et
+  obligations sont déduits de QGIS, rien n'est écrit algorithme par algorithme.
+- Chaque job s'exécute dans un **process isolé** (`qgis_process`) : un plantage de QGIS n'arrête pas l'API.
+  Le nombre de jobs simultanés est limité (`MAX_CONCURRENT_JOBS`).
+- Un modèle ou un script ajouté, modifié ou supprimé est visible **immédiatement**, y compris dans
+  l'OpenAPI.
 
-`curl --location 'http://localhost:8080/schedules'
-`
+### Identifiants des processus
 
-Chaque planification renvoie `next_run_time` (prochaine exécution, `null` si
-désactivée).
+`<type>:<algorithme>`, avec les identifiants d'origine de QGIS : `native:buffer`,
+`gdal:cliprasterbyextent`, `model:mon_modele`, `script:mon_script`. Seuls les fournisseurs listés dans
+`ENABLED_PROVIDERS` sont publiés.
 
-### Arrêter une planification
+## Points d'entrée
 
-`curl --location --request POST 'http://localhost:8080/schedules/test/disable'
-`
-### Accéder à l'interface pygeoapi
+| Méthode et chemin | Rôle | Authentification |
+|---|---|---|
+| `GET /oapi`, `/oapi/conformance`, `/oapi/api` | accueil, conformité, OpenAPI | non |
+| `GET /oapi/processes`, `/oapi/processes/{id}` | liste et description des algorithmes | non |
+| `POST /oapi/processes/{id}/execution` | créer un job | oui |
+| `GET /oapi/jobs`, `/oapi/jobs/{jobId}` | liste et statut des jobs | oui |
+| `GET /oapi/jobs/{jobId}/results`, `/oapi/jobs/{jobId}/files/...` | résultats et fichiers produits | oui |
+| `DELETE /oapi/jobs/{jobId}` | annuler ou supprimer un job | oui |
+| `POST /oapi/processes`, `PUT`/`DELETE /oapi/processes/{id}` | publier, remplacer, retirer un modèle ou un script | oui |
+| `GET`/`POST /schedules`, `GET`/`PUT`/`DELETE /schedules/{id}` | planifications (hors norme OGC) | oui |
+| `GET /docs` | documentation Swagger (OGC et planifications) | non |
+| `GET /health` | état du service | non |
 
-http://localhost:8080/oapi/
+## Démarrage
 
-## Gestion des utilisateurs
-
-L'API accepte deux méthodes d'authentification (voir aussi « Token Bearer » plus bas). Par défaut elle fait confiance aux
-headers injectés par **Traefik** (middleware OIDC / forward-auth) placé
-devant elle :
-
-- `X-Forwarded-User` : identifiant de l'utilisateur authentifié ;
-- `X-User-Groups` : groupes de l'utilisateur (séparés par des virgules).
-
-L'API ne doit **jamais** être joignable autrement que via Traefik, sans
-quoi ces headers pourraient être forgés par n'importe quel client. Un
-exemple de configuration des labels Traefik (deux routeurs : sans middleware si `Authorization` est présent, pour QGIS ; avec middleware
-OIDC sinon, pour le navigateur) est fourni en commentaire dans
-[docker-compose.yml](docker-compose.yml).
-
-Ce que ça change concrètement :
-
-- `GET /me` renvoie l'utilisateur courant (`user`, `groups`, `is_admin`).
-- `/schedules` : chaque planification créée via `POST /schedules` est
-  associée à son créateur (`owner`). Seul le propriétaire (ou un admin)
-  peut la consulter, la (dés)activer, la supprimer ou la lancer
-  manuellement ; `GET /schedules` ne liste que les planifications de
-  l'utilisateur courant (toutes pour un admin).
-- `/oapi/jobs` (pygeoapi) : même principe via un plugin de process manager
-  (`UserTinyDBManager`, cf. [pygeoapi.yml](api/qgis_processing_api/pygeoapi/config/pygeoapi.yml))
-  qui associe chaque job créé à son créateur et filtre `GET /oapi/jobs` en
-  conséquence. Accéder au job d'un autre utilisateur renvoie une 404 (pour
-  ne pas révéler son existence).
-- Toute route de l'API (sauf `/`) exige un `X-Forwarded-User` et répond
-  **401** en son absence.
-
-### Vérifier le contenu du worker
-
-Les algorithmes disponibles se consultent via l'API OGC Processes (voir
-« Un process OGC par algorithme » plus bas) : `GET /oapi/processes` les liste et
-`GET /oapi/processes/{id}` (404 si inconnu) donne leur description détaillée. Seuls les
-algorithmes publiés (`QGIS_PUBLISHED_ALGORITHMS`) y figurent.
+Depuis la racine du dépôt :
 
 ```bash
-curl 'http://localhost:8080/oapi/processes' -H 'X-Forwarded-User: alice'
-curl 'http://localhost:8080/oapi/processes/native:buffer' -H 'X-Forwarded-User: alice'
-curl 'http://localhost:8080/oapi/processes/model:ma_procedure' -H 'X-Forwarded-User: alice'
+docker compose -f docker/docker-compose.yml up --build
 ```
+
+Le compose de référence **ne publie pas le port 8000** : l'API s'utilise derrière un reverse proxy qui
+authentifie les utilisateurs. Pour un essai local sans proxy, dans
+[docker/docker-compose.yml](docker/docker-compose.yml) : passer `AUTH_ENABLED` à `"false"` et décommenter
+`ports`. La documentation est alors sur <http://localhost:8000/docs>.
+
+> La page `/docs` charge Swagger UI depuis un CDN : elle ne s'affiche pas sur un réseau fermé.
+
+## Authentification et droits
+
+Le serveur **n'authentifie pas** lui-même : il fait confiance aux en-têtes posés par le reverse proxy.
+
+- `X-Forwarded-User` : l'utilisateur. Sans lui, une route protégée répond **401** ;
+- `X-User-Groups` et `X-User-Roles` : groupes et rôles, séparés par des virgules.
+
+> **Sécurité :** l'API ne doit jamais être joignable sans passer par le proxy, qui doit écraser ces en-têtes
+> reçus du client. Sinon n'importe qui peut se faire passer pour un autre.
+
+Chaque utilisateur ne voit que **ses** jobs et planifications (la ressource d'un autre répond **404**). Les
+membres d'un groupe listé dans `ADMIN_GROUPS` (sensible à la casse) voient et gèrent tout, et peuvent
+filtrer avec `?owner=`.
+
+La publication est ouverte à tout utilisateur authentifié par défaut. **Publier un script revient à exécuter
+du code sur le serveur** : `PUBLISH_ADMIN_ONLY=true` la réserve aux administrateurs.
+
+## Exemples
+
+Ils supposent un accès local avec `AUTH_ENABLED=false` ; derrière un proxy, ajouter l'authentification
+qu'il attend.
+
+### Décrire et exécuter un algorithme
+
+```bash
+curl http://localhost:8000/oapi/processes/native:buffer
+
+curl -i -X POST http://localhost:8000/oapi/processes/native:buffer/execution \
+  -H 'Content-Type: application/json' \
+  -d '{"inputs": {"INPUT": "/data/communes.gpkg", "DISTANCE": 100}}'
+```
+
+L'exécution est **toujours asynchrone** : réponse `201`, en-tête `Location` vers le job. Les sorties non
+fournies sont écrites dans le dossier du job et proposées en liens dans les résultats.
+
+```bash
+curl http://localhost:8000/oapi/jobs/<jobID>
+curl http://localhost:8000/oapi/jobs/<jobID>/results
+```
+
+Statuts : `accepted`, `running`, `successful`, `failed`, `dismissed`.
 
 ### Publier un modèle ou un script
 
-**Réservé aux administrateurs** (`ADMIN_USERS` / `ADMIN_GROUPS`) : 403 sinon,
-un script étant du code exécuté sur le worker.
-
-`POST /oapi/worker/models` dépose un modèle `.model3` dans le dossier des
-modèles du worker (écrase un modèle de même nom). Il est ensuite utilisable
-via l'identifiant `model:<name>` ; il apparaît dans `/oapi/processes` après le
-prochain redémarrage de l'application (cf. « Redémarrage planifié » plus bas).
-Réponses : 201 (publié), 400 (nom ou XML invalide), 403 (non admin),
-502 (worker injoignable).
-
-`POST /oapi/worker/scripts` fait de même pour un script de traitement Python
-(corps `{"name", "script"}`, syntaxe vérifiée). Son identifiant est
-`script:<nom renvoyé par name() dans le script>`, et non le nom du fichier.
+Seuls les types `model` et `script` se publient, avec un fichier de 1 Mo au maximum. Le nom
+(`[A-Za-z0-9_-]`) doit être **celui déclaré dans le fichier**.
 
 ```bash
-curl -X POST 'http://localhost:8080/oapi/worker/models' \
-  -H 'X-Forwarded-User: alice' -H 'Content-Type: application/json' \
-  -d "$(jq -n --rawfile m ma_procedure.model3 '{name:"ma_procedure", model3:$m}')"
+jq -n --rawfile c mon_modele.model3 \
+  '{processDescription: {id: "model:mon_modele"}, executionUnit: {value: $c}}' |
+curl -i -X POST http://localhost:8000/oapi/processes \
+  -H 'Content-Type: application/ogcapppkg+json' --data-binary @-
 ```
 
-### Un process OGC par algorithme (prototype)
+`PUT /oapi/processes/model:mon_modele` remplace, `DELETE` retire. On peut aussi déposer les fichiers dans
+`algorithms/models` et `algorithms/scripts`.
 
-Au démarrage, l'API interroge le worker et publie chaque algorithme comme un
-process OGC : `/oapi/processes/native:buffer`, `/oapi/processes/model:ma_procedure`...
-Les `inputs` et `outputs` (types, valeurs par défaut, énumérations, bornes,
-obligatoire/optionnel) sont déduits de `qgis_process help --json` : rien n'est
-écrit en dur par algorithme, un nouveau script ou modèle est décrit
-automatiquement.
+### Planifier une exécution
 
 ```bash
-curl 'http://localhost:8080/oapi/processes/native:buffer'
-curl -X POST 'http://localhost:8080/oapi/processes/native:buffer/execution' \
-  -H 'X-Forwarded-User: alice' -H 'Content-Type: application/json' \
-  -d '{"inputs": {"INPUT": "/data/communes.gpkg", "DISTANCE": 100, "OUTPUT": "/data/buffer.gpkg"}}'
+curl -i -X POST http://localhost:8000/schedules \
+  -H 'Content-Type: application/json' \
+  -d '{"title": "Tampon hebdomadaire",
+       "processId": "native:buffer",
+       "inputs": {"INPUT": "/data/communes.gpkg", "DISTANCE": 100},
+       "schedule": {"cron": "0 6 * * 1"},
+       "enabled": true}'
 ```
 
-Les paramètres envoyés au démarrage d'un job sont conservés : `GET /oapi/jobs/{id}`
-renvoie les clés de la requête d'exécution OGC (`inputs`, `outputs`, `response`,
-`subscriber`, `null` si absentes ; `response` vaut `raw` par défaut). Les jobs
-créés avant cette fonctionnalité renvoient des `null`.
+- `schedule` contient **une seule** clé : `cron` (5 champs), `everySeconds` (60 au minimum par défaut) ou
+  `at` (date ISO 8601, exécution unique).
+- Les dates sont en **heure locale du serveur** (`TZ`) et renvoyées avec leur décalage.
+- L'identifiant est attribué par le serveur. Pour activer ou désactiver, renvoyer la planification en
+  entier par `PUT` avec `enabled` modifié.
+- Si le job précédent n'est pas terminé, l'échéance est sautée. Après un arrêt du serveur, les échéances
+  manquées donnent une seule exécution.
+- Les jobs produits apparaissent dans `/oapi/jobs` (champ `scheduleID`), au nom du propriétaire.
 
-Les jobs lancés par une planification sont exécutés en asynchrone (`Prefer: respond-async`).
-`scheduleID` indique la planification à l'origine du job (`null` pour un job
-lancé manuellement).
+## Configuration
 
-```bash
-curl 'http://localhost:8080/oapi/jobs/<jobID>' -H 'X-Forwarded-User: alice'
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `ALGORITHMS_DIR` | `/algorithms` | dossier des modèles et scripts |
+| `ENABLED_PROVIDERS` | `native,gdal,model,script` | fournisseurs publiés |
+| `RESULTS_DIR` | `/results` | sorties des jobs |
+| `STATE_DIR` | `/state` | base SQLite et profil QGIS |
+| `ADMIN_GROUPS` | (vide) | groupes administrateurs |
+| `AUTH_ENABLED` | `true` | `false` = développement, utilisateur anonyme administrateur |
+| `PUBLISH_ADMIN_ONLY` | `false` | publication réservée aux administrateurs |
+| `PUBLIC_BASE_URL` | (vide) | URL publique, **à renseigner derrière un proxy TLS** |
+| `MAX_CONCURRENT_JOBS` | `2` | jobs simultanés |
+| `JOB_TIMEOUT_SECONDS` | `3600` | durée maximale d'un job |
+| `SCHEDULER_ENABLED` | `true` | active le planificateur |
+| `TZ` | UTC (`Europe/Paris` dans le compose) | fuseau du serveur |
+| `LOG_LEVEL` | `INFO` | niveau de journalisation |
+
+La liste complète est dans [CLAUDE.md](CLAUDE.md), section 7.
+
+Volumes : `/algorithms` (à rendre accessible en écriture à l'UID 10001 pour publier par l'API), `/data`
+(données d'entrée), `/results`, `/state`.
+
+## Développement
+
+Sans QGIS, avec le catalogue factice (PowerShell) :
+
+```powershell
+python -m venv .venv
+.venv\Scripts\pip install -e ".[dev]"
+$env:BACKEND="stub"; .venv\Scripts\uvicorn app.main:create_app --factory --reload
+.venv\Scripts\pytest
 ```
 
-- `QGIS_PUBLISHED_ALGORITHMS` (docker-compose) : motifs `fnmatch` séparés par des
-  virgules (défaut `native:*,model:*,script:*`). Chaque algorithme coûte un
-  `qgis_process help` (quelques secondes) à la première génération.
-- Les descriptions sont mises en cache dans `/data/qgis_processes_cache.json`
-  (`QGIS_PROCESS_REFRESH=true` pour l'ignorer) : seuls les algorithmes absents du
-  cache sont demandés au worker. Pour les modèles et scripts, le cache retient aussi
-  la date de dernière modification de leurs fichiers (donnée par le worker dans
-  `GET /algorithms`, clé `sources`) ; si elle change, ils sont relus.
-- **Limite identifiée de ce POC** : cette détection se fait par provider (`model`,
-  `script`), pas par algorithme. Dès qu'un seul modèle ou script est ajouté,
-  modifié ou supprimé, *tous* les modèles (ou tous les scripts) sont relus avec
-  `qgis_process help`, ce qui peut devenir long avec de nombreux modèles et scripts
-  en entreprise. Piste : pour les modèles, `QgsProcessingModelAlgorithm.sourceFilePath()`
-  donne le fichier de chaque algorithme, donc sa date de modification ; il n'existe
-  pas d'équivalent connu pour les scripts, à étudier.
-- **Piste d'amélioration** : faire évoluer `qgis_process` lui-même pour qu'il renvoie
-  la description de tous les algorithmes en un seul appel (par exemple
-  `qgis_process --json help all`, au même format que `help <algorithme>`). Un seul
-  démarrage de QGIS (~4 s) remplacerait les ~4 s par algorithme actuels, pour les
-  algorithmes natifs comme pour les modèles et scripts, sans reconstruire la
-  description côté API. Cela suppose une contribution à QGIS (ou un `qgis_process`
-  patché dans l'image du worker) : cette commande n'existe pas aujourd'hui.
-- `GET /oapi/processes` est paginé par `server.limits` dans `pygeoapi.yml`
-  (`default_items` / `max_items`, ici 1500). pygeoapi 0.24 n'a ni `offset` ni lien
-  `next` : au-delà de `max_items` des process sont inaccessibles dans la liste, et
-  supprimer le bloc `limits` ramènerait la liste à 10 process. Ces limites valent
-  aussi pour `/oapi/jobs`.
-- Les identifiants des modèles viennent de leur nom interne : évitez espaces et
-  accents (`model:Importer un référentiel`), qui donnent des URL fragiles.
-- Les algorithmes ajoutés après le démarrage (nouveau modèle publié) n'apparaissent
-  qu'après un redémarrage de l'application, automatique si `QGIS_RESTART_CRON` est
-  défini (cf. ci-dessous).
-- Les sorties fichiers (`OUTPUT`) sont des chemins **dans le worker** : le résultat
-  ne contient pas encore le fichier lui-même.
-- L'ancien process générique `qgis` (`{"algorithm", "parameters"}`) reste disponible.
+## Passer de la 0.2 à la 0.3
 
-### Redémarrage planifié (prise en compte des modèles et scripts)
+Il n'y a **pas de migration automatique** : les jobs et les planifications de la 0.2 ne sont pas repris, il
+faut recréer les planifications.
 
-La liste des process est générée au démarrage : un modèle ou un script ajouté,
-modifié ou supprimé n'est pris en compte qu'après un redémarrage. Avec
-`QGIS_RESTART_CRON` (expression cron à 5 champs, ex. `0 3 * * *`), l'application
-vérifie chaque jour à cette heure si les fichiers de modèles/scripts du worker ont
-changé depuis la dernière génération de config, et ne redémarre que si c'est le cas.
-**Sans cette variable, aucun redémarrage automatique.**
+| Sujet | 0.2 | 0.3 |
+|---|---|---|
+| Socle | pygeoapi + conteneur worker | FastAPI, un seul conteneur |
+| Processus générique `qgis` (`algorithm`, `parameters`) | disponible | supprimé : un processus par algorithme |
+| Publication | `POST /oapi/worker/models` et `/scripts`, admins | `POST`/`PUT`/`DELETE /oapi/processes`, tout utilisateur par défaut |
+| Prise en compte d'un modèle | après redémarrage | immédiate |
+| Corps d'une planification | `process_id`, `trigger`, `trigger_args` | `processId`, `schedule` |
+| Activer / désactiver | `POST /schedules/{id}/enable` et `/disable` | `PUT /schedules/{id}` |
+| Jeton `Bearer` Azure AD | validé par l'API | **non géré** : c'est au proxy de le valider et de poser les en-têtes |
+| `ALLOWED_USERS`, `ALLOWED_GROUPS`, `ADMIN_USERS` | disponibles | supprimés (`ADMIN_GROUPS` seul) |
+| `GET /me` | disponible | supprimé |
+| Stockage | TinyDB (PostgreSQL ou MongoDB en option) | SQLite |
+| Redémarrage planifié (`QGIS_RESTART_*`) | disponible | supprimé, devenu inutile |
+| Documentation | interface pygeoapi | `/docs` |
 
-| Variable | Rôle |
-|---|---|
-| `QGIS_RESTART_CRON` | heure de la vérification (cron, 5 champs) ; absente = désactivé |
-| `QGIS_RESTART_TIMEZONE` | fuseau de cette heure (ex. `Europe/Paris`), défaut : fuseau du conteneur |
-| `QGIS_RESTART_DRAIN_TIMEOUT` | attente maximale des jobs en cours, en secondes (défaut `1800`) |
+Le code de la 0.2 reste disponible sous le tag `0.2`.
 
-Déroulement quand un changement est détecté :
+## Limites connues
 
-1. les nouvelles exécutions (`POST /oapi/processes/{id}/execution`, donc aussi celles
-   des planifications) sont refusées avec un **503** (`Retry-After`) ;
-2. l'application attend la fin des jobs en cours, au plus 30 minutes par défaut ;
-3. les jobs encore actifs passent en `failed` avec le message
-   `Interrupted by application restart` (le calcul peut se terminer côté worker, son
-   résultat est perdu) ;
-4. `entrypoint.sh` relance uvicorn dans le **même conteneur** (config pygeoapi et
-   OpenAPI régénérées, cache des descriptions réutilisé). Si la régénération échoue
-   (worker injoignable), la configuration précédente est conservée.
+- Les champs `outputs`, `response` et `subscriber` d'une exécution sont ignorés.
+- La progression d'un job passe de 0 à 100 sans étape intermédiaire.
+- Un redémarrage marque les jobs en cours `failed` ; une seule instance de l'API est possible.
+- Les autorisations ne se règlent pas algorithme par algorithme.
+- La construction de l'image Docker et le fonctionnement derrière un reverse proxy restent à valider
+  (voir [CLAUDE.md](CLAUDE.md), section 11).
 
-Pendant le redémarrage (de quelques secondes à plusieurs minutes si des modèles ont
-changé), l'API est indisponible : choisir une heure creuse.
+## Licence
 
-### Persistance des planifications
-
-Les planifications sont enregistrées dans `/data/schedules.json`
-(`SCHEDULES_PATH`, vide = en mémoire seulement) et rechargées au démarrage ; le
-dossier `/data` du conteneur `pygeoapi` est monté sur `./api/data` (jobs, cache,
-planifications). Une exécution qui tombait pendant un redémarrage est sautée, pas
-rattrapée ; une planification `interval` repart de zéro.
-
-### Désactiver la gestion des utilisateurs
-
-### Token Bearer (Azure AD / Entra ID)
-
-En plus des headers Traefik, l'API valide elle-même un access token JWT
-envoyé en `Authorization: Bearer <token>` (cas du plugin QGIS, configuration
-d'authentification OAuth2). Signature (JWKS Azure), `exp`, `iss`, `aud` et
-`tid` sont vérifiés. Le Bearer est prioritaire ; sans lui, les headers
-Traefik restent utilisés.
-
-```yaml
-environment:
-  OIDC_TENANT_ID: "<tenant-id>"
-  OIDC_AUDIENCE: "api://<client-id>,<client-id>"   # claim aud accepté
-  # Optionnels : OIDC_ISSUER, OIDC_JWKS_URL, OIDC_USER_CLAIM, OIDC_GROUPS_CLAIM
-```
-
-Utilisateur : `preferred_username` (v2) puis `upn`, `unique_name`, `email`,
-`oid`, `sub`. Groupes : claims `groups` (GUID, à activer dans l'app
-registration) et `roles`. `ADMIN_GROUPS` doit donc contenir des GUID de
-groupes (ou des app roles). Côté Traefik, les requêtes portant `Authorization` doivent
-être routées sans forward-auth (cf. labels). Le token doit être émis pour *votre* API
-(scope `api://<client-id>/...`), pas pour Microsoft Graph.
-
-### Restriction d'accès
-
-L'API vérifie elle-même que l'utilisateur est autorisé (Traefik ne le fait plus pour le Bearer) : si `ALLOWED_USERS` et/ou `ALLOWED_GROUPS` (listes séparées par des virgules) sont définis, seuls les utilisateurs listés, membres d'un groupe listé, ou admins passent ; les autres reçoivent un 403. Sans ces variables, tout utilisateur authentifié est accepté. Avec Azure, `ALLOWED_GROUPS` contient des GUID de groupes.
-
-Si l'API n'est pas (encore) placée derrière un Traefik avec OIDC, la
-fonctionnalité peut être désactivée entièrement via la variable
-d'environnement `AUTH_ENABLED` (voir [docker-compose.yml](docker-compose.yml)) :
-
-```yaml
-environment:
-  AUTH_ENABLED: "false"
-```
-
-Dans ce mode : aucun header n'est requis, aucune restriction d'accès
-n'est appliquée (équivalent à un accès administrateur), et le champ
-`owner` reste vide sur les planifications et les jobs pygeoapi.
-
-### Administrateurs
-
-Deux variables d'environnement optionnelles permettent de désigner des
-administrateurs, qui voient et gèrent les planifications/jobs de tous les
-utilisateurs :
-
-```yaml
-environment:
-  ADMIN_USERS: "alice,bob"
-  ADMIN_GROUPS: "admins"
-```
-
-### Tester sans Traefik
-
-En local, le header peut être simulé directement :
-
-```bash
-curl --location 'http://localhost:8080/me' \
---header 'X-Forwarded-User: alice'
-```
-
-### Stockage des jobs pygeoapi (TinyDB / PostgreSQL / MongoDB)
-
-Le filtrage des jobs par propriétaire (`/oapi/jobs`) est implémenté pour
-les trois process managers pygeoapi, choisis via `server.manager.name`
-dans [pygeoapi.yml](api/qgis_processing_api/pygeoapi/config/pygeoapi.yml) :
-
-| Manager                                    | Stockage par défaut | Dépendance supplémentaire |
-|---------------------------------------------|----------------------|----------------------------|
-| `user_tinydb_manager.UserTinyDBManager`     | fichier TinyDB (actif par défaut) | - |
-| `user_postgresql_manager.UserPostgreSQLManager` | PostgreSQL | `psycopg2-binary` |
-| `user_mongodb_manager.UserMongoDBManager`   | MongoDB | `pymongo` |
-
-Les configurations PostgreSQL et MongoDB sont fournies en commentaire
-dans `pygeoapi.yml` ; décommenter la dépendance correspondante dans
-[requirements.txt](api/requirements.txt) avant de les utiliser.
-
-Pour PostgreSQL, la table `jobs` créée par pygeoapi n'a pas nativement de
-colonnes `owner` et `parameters` : `UserPostgreSQLManager` les ajoute
-automatiquement au démarrage (`ALTER TABLE ... ADD COLUMN IF NOT EXISTS`), que
-la table soit nouvelle ou déjà existante.
-
-⚠️ `MongoDBManager.delete_job()` et `.get_job_result()` ne passent pas par
-`get_job()` dans pygeoapi (contrairement à TinyDB/PostgreSQL) : le plugin
-`UserMongoDBManager` les surcharge explicitement pour que le contrôle
-d'accès par propriétaire s'y applique aussi.
-
+GNU GPL v3, voir [LICENSE](LICENSE).

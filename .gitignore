@@ -5,4 +5,9 @@ build/
 *.egg-info/
 .venv/
 .idea/
-api/data/
+.pytest_cache/
+.ruff_cache/
+/state/
+/results/
+/data/
+.env
