@@ -65,6 +65,7 @@ def parameter_to_input(
     minimum: float | None = None,
     maximum: float | None = None,
     options: list[str] | None = None,
+    static_strings: bool = False,
 ) -> dict[str, Any]:
     """Construit un `inputDescription` OGC à partir des propriétés d'un paramètre QGIS."""
     t = ptype.lower()
@@ -74,7 +75,12 @@ def parameter_to_input(
         schema: dict[str, Any] = {"type": "boolean"}
     elif t == "enum":
         opts = options or []
-        schema = {"type": "integer", "enum": list(range(len(opts))), "x-enumLabels": opts}
+        if static_strings:  # QGIS expects the option string itself, not its index
+            schema = {"type": "string", "enum": list(dict.fromkeys(opts)), "x-enumLabels": opts}
+            if multiple and isinstance(default, str):
+                default = [default]
+        else:
+            schema = {"type": "integer", "enum": list(range(len(opts))), "x-enumLabels": opts}
         if multiple:
             schema = {"type": "array", "items": schema}
     elif t in _NUMBER_TYPES:

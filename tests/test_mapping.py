@@ -17,6 +17,23 @@ def test_enum_and_optional():
     assert i["schema"]["x-enumLabels"] == ["a", "b"]
 
 
+def test_enum_with_static_strings_is_string():
+    i = parameter_to_input(
+        "enum", name="e", title="E", options=["a", "b"], default="b", static_strings=True
+    )
+    assert i["schema"]["type"] == "string"
+    assert i["schema"]["enum"] == ["a", "b"]
+    assert i["schema"]["default"] == "b"
+
+
+def test_multiple_enum_with_static_strings():
+    i = parameter_to_input(
+        "enum", name="e", title="E", options=["a", "b"], default="a", multiple=True, static_strings=True
+    )
+    assert i["schema"]["items"]["type"] == "string"
+    assert i["schema"]["default"] == ["a"]
+
+
 def test_multiple_layers_become_array():
     i = parameter_to_input("source", name="l", title="L", multiple=True)
     assert i["schema"]["type"] == "array"

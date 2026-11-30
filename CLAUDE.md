@@ -160,6 +160,9 @@ un bug, sauf décision consignée au §10.
   CRS, couche vecteur/raster, fichier, dossier, ...).
 - Couches en entrée : référence par **href** (fichier/URL/serveur) ou valeur inline
   (GeoJSON) ; à décrire via `format` / `contentMediaType`.
+- Enum : le type dépend de `usesStaticStrings` (tous providers). Faux (cas courant) : `integer`, indice à partir
+  de zéro, libellés dans `x-enumLabels`. Vrai : `string`, QGIS attend le libellé et refuse l'indice. La valeur est
+  transmise telle quelle, sans conversion.
 - Sorties : produites dans un répertoire de job, servies via `/jobs/{id}/results` ou liens
   `href` ; `outputTransmission`: `value` / `reference`.
 - Erreurs : format **Problem Details (RFC 7807)** conformément à la norme
@@ -380,6 +383,11 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
   conserver ce dépôt et son historique plutôt que d'en créer un nouveau.
 - 2026-11-30 — La validation du jeton Bearer Azure AD et les listes `ALLOWED_USERS`/`ALLOWED_GROUPS` de la
   0.2 ne sont pas reprises : conséquence du §13.2 (identité fournie par le reverse proxy).
+- 2026-11-30 — Écarté : exposer les enum des modèles en `string` (libellés). Une entrée enum QGIS vaut un **indice à
+  partir de zéro** (documentation de la console Processing) ; le plugin client envoie des indices.
+- 2026-11-30 — Enum décrits en `integer` ou `string` selon `usesStaticStrings` — les enum à chaînes statiques étaient
+  impossibles à renseigner par l'API. Changement de format pour ces seules entrées (à reporter dans le plugin).
+  Vérifié avec QGIS 3.44 local (description d'un modèle réel, `qgis_process`) ; non vérifié : image Docker 3.40.8.
 
 ## 11. Questions ouvertes
 

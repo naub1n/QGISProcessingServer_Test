@@ -167,6 +167,7 @@ class QgisRegistry(CachedRegistry):
                 minimum=p.minimum() if hasattr(p, "minimum") else None,
                 maximum=p.maximum() if hasattr(p, "maximum") else None,
                 options=list(p.options()) if hasattr(p, "options") else None,
+                static_strings=bool(p.usesStaticStrings()) if hasattr(p, "usesStaticStrings") else False,
             )
 
         extensions = {
