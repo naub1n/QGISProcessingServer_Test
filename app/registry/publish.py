@@ -14,6 +14,7 @@ from enum import Enum
 from pathlib import Path
 
 from .base import MUTABLE_TYPES, CachedRegistry, ProcessDescription
+from .guard import authentication_access
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +94,14 @@ def publish(
     data = content.encode("utf-8")
     if not data or len(data) > MAX_CONTENT_BYTES:
         raise PublishError(Reason.INVALID, f"Contenu vide ou supérieur à {MAX_CONTENT_BYTES} octets")
+
+    # Before anything loads (that is, executes) the content.
+    forbidden = authentication_access(kind, data)
+    if forbidden:
+        raise PublishError(
+            Reason.INVALID,
+            f"Publication refusée : accès à la base d'authentification de QGIS (`{forbidden}`)",
+        )
 
     with _lock:
         existing = registry.get(process_id)

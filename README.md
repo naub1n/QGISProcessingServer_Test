@@ -176,6 +176,11 @@ poste se lit dans QGIS : *Préférences > Options > Authentification*.
 - **Sécurité :** tout modèle ou script exécuté sur le serveur peut utiliser et déchiffrer ces configurations, quel
   que soit l'utilisateur, et la variable reste lisible dans la configuration du conteneur. Donner à ces comptes
   les seuls droits nécessaires.
+- La **publication par l'API** refuse (400) un script ou un modèle qui lit ou écrit la base d'authentification ;
+  utiliser une configuration par son `id` reste permis. Pour lire une URI de source de données, écrire
+  `uri.uri(False)` et `uri.connectionInfo(False)` : sans cela, QGIS remplace l'`authcfg` par les identifiants. C'est un **garde-fou contre les usages directs, pas une
+  protection** : il se contourne, et ne contrôle pas les fichiers déposés dans `algorithms/`. Ne laisser publier
+  que des personnes de confiance (`PUBLISH_ADMIN_ONLY=true`).
 - Non vérifié dans l'image Docker (testé avec QGIS 3.44 sous Windows).
 
 > La page `/docs` charge Swagger UI depuis un CDN : elle ne s'affiche pas sur un réseau fermé.

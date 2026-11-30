@@ -199,6 +199,13 @@ déclarée** (la norme est un projet, lu partiellement).
 - Fichiers écrits dans `ALGORITHMS_DIR/models|scripts` ; le contenu est chargé hors de ces dossiers avant
   écriture (rejet = rien n'est modifié). Les fichiers déposés à la main sont aussi remplaçables/supprimables.
 - Autres erreurs : 409 `duplicated-process`, 404 `no-such-process`, 415, 413, 400.
+- **Garde-fou** (`app/registry/guard.py`, avant tout chargement du contenu) : 400 si un script touche à l'API
+  d'authentification (`authManager`, `QgsAuth*`, `*AuthenticationConfig`, mot de passe principal,
+  ...), ou lit une URI de source de données avec `expandAuthConfig` vrai — **valeur par défaut** de
+  `QgsDataSourceUri.uri()` et `connectionInfo()` : seul un `False` littéral est admis (`uri()` sans argument n'est
+  refusé que sur une `QgsDataSourceUri` repérable, la méthode existant ailleurs) —, ou si un script ou modèle cite `qgis-auth` / `QGIS_AUTH_`. **Utiliser** une
+  configuration par son `id` (`authcfg`, `setAuthCfg`, `setAuthConfigId`) reste permis. Admins compris.
+  Les fichiers déposés à la main ou déjà présents ne sont pas contrôlés.
 - `mutable` (booléen) dans les descriptions : vrai pour `model` et `script`.
 - `/oapi/api` est recalculé à chaque changement (recharger la page `/docs` dans le navigateur).
 - Dépôt de fichiers toujours possible. Un job `accepted` dont le processus est remplacé exécute la nouvelle version.
@@ -428,6 +435,10 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
   La variable est retirée de l'environnement avant de lancer les jobs ; l'écriture se fait dans un sous-process
   (`app/worker/auth_configs.py`) sur le profil des jobs. Pas de suppression des configurations retirées de la
   variable (la base peut en contenir d'autres, montées par l'utilisateur).
+- 2026-11-30 — Garde-fou refusant à la publication les accès à la base d'authentification — demande
+  utilisateur. Analyse statique (AST) : **ce n'est pas une barrière de sécurité** (contournable par noms
+  construits à l'exécution, `exec`, programme externe, `QgsDataSourceUri` obtenue par une voie non reconnue).
+  Écarté : interdire `exec`/`eval`/`subprocess`, qui bloquerait des scripts légitimes (7-Zip).
 - 2026-11-30 — Écarté : corriger au démarrage un `QGIS3.ini` mal encodé (nom de connexion accentué introuvable) —
   décision utilisateur : le service **part du principe que la configuration fournie est correcte** et ne la
   modifie pas pour la réparer.
