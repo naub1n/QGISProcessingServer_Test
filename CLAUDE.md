@@ -249,6 +249,9 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 - Connexions et réglages QGIS : le profil est `/state/qgis/profiles/default` ; l'utilisateur monte `QGIS3.ini` ou
   le dossier du profil (copie, en écriture). Les jobs (`runner.py`) le lisent ; l'introspection de l'API ne
   positionne pas ce chemin de réglages. `docker/qgis/` contient des secrets : ne jamais le versionner.
+- Avec `LOG_LEVEL=DEBUG`, les logs du conteneur listent au démarrage les **connexions QGIS déclarées**
+  (`app/worker/connections.py`, bases de données et services web) et le fichier de réglages lu, sans mot de passe,
+  jeton ni paramètres d'URL. Elles ne figurent **pas** dans le journal des jobs (demande utilisateur).
 - Outils système fournis aux scripts publiés : `7z` (paquet `p7zip-full`, sans le codec RAR). Un script qui en
   appelle un autre impose de l'ajouter au Dockerfile et ici.
 - Utilisateur de l'API **non-root par défaut**, choisi par `PUID`/`PGID`. Pas d'instruction `USER` :

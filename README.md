@@ -133,6 +133,8 @@ puis ajouter **l'un** de ces volumes au service `api` :
       # - ./qgis/mon_profil:/state/qgis/profiles/default
 ```
 
+- **Vérifier le montage** : avec la variable `LOG_LEVEL: "DEBUG"`, les logs du conteneur listent au démarrage
+  les connexions déclarées et le fichier de réglages lu (sans mots de passe).
 - **Monter une copie**, pas le profil utilisé par QGIS sur le poste : le serveur écrit dans `QGIS3.ini` et, au
   démarrage, attribue les fichiers montés sous `/state` à `PUID:PGID`.
 - **Pas de montage en lecture seule** (`:ro`) : le démarrage ou l'enregistrement des réglages échouerait.

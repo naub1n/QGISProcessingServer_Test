@@ -18,7 +18,7 @@ from app.core.config import Settings
 from app.core.errors import install_handlers
 from app.registry import create_registry
 from app.scheduler.service import Scheduler
-from app.worker import auth_configs
+from app.worker import auth_configs, connections
 from app.worker.manager import JobManager
 from app.worker.store import JobStore
 
@@ -53,7 +53,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.jobs = JobManager(settings, app.state.store)
         # Préchauffage en tâche de fond : l'initialisation de QGIS (plusieurs secondes) ne
         # doit pas tomber sur la première requête d'un client (timeout de proxy).
-        background = [asyncio.create_task(_warmup(app.state.registry))]
+        background = [
+            asyncio.create_task(_warmup(app.state.registry)),
+            asyncio.create_task(run_in_threadpool(connections.log_at_startup, settings)),
+        ]
         app.state.scheduler = Scheduler(settings, app.state.store, app.state.jobs, app.state.registry)
         if settings.scheduler_enabled:
             background.append(asyncio.create_task(app.state.scheduler.run()))
