@@ -42,7 +42,8 @@ Client ──HTTP──> API FastAPI ──> file de jobs ──> sous-process P
               SQLite (jobs, planifications) <── planificateur
 ```
 
-- **Un seul conteneur**, basé sur l'image QGIS LTR (`qgis/qgis:3.40.8`).
+- **Un seul conteneur**, basé sur l'image QGIS LTR (`qgis/qgis:3.40.8`), avec la commande `7z` pour les scripts
+  qui décompressent des archives.
 - L'API décrit les algorithmes par **introspection PyQGIS** : types, valeurs par défaut, énumérations et
   obligations sont déduits de QGIS, rien n'est écrit algorithme par algorithme.
 - Chaque job s'exécute dans un **process isolé** (un lanceur PyQGIS) : un plantage de QGIS n'arrête pas l'API.

@@ -14,8 +14,9 @@ ENV QT_QPA_PLATFORM=offscreen \
     PUID=10001 \
     PGID=10001
 
+# p7zip-full : commande `7z`, appelée par des scripts Processing publiés.
 RUN apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-venv python3-pip tzdata \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3-venv python3-pip tzdata p7zip-full \
     && rm -rf /var/lib/apt/lists/*
 
 # venv avec accès aux paquets système : PyQGIS reste importable.

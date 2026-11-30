@@ -239,6 +239,8 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 - **Le contexte de build est la racine du dépôt** (le Dockerfile copie `app/` et `pyproject.toml`) :
   `docker build -f docker/Dockerfile -t processing_server:dev .` (et non `cd docker && docker build .`).
 - Variables obligatoires : `QT_QPA_PLATFORM=offscreen`, `QGIS_PREFIX_PATH`.
+- Outils système fournis aux scripts publiés : `7z` (paquet `p7zip-full`, sans le codec RAR). Un script qui en
+  appelle un autre impose de l'ajouter au Dockerfile et ici.
 - Utilisateur de l'API **non-root par défaut**, choisi par `PUID`/`PGID`. Pas d'instruction `USER` :
   `docker/entrypoint.sh` démarre en root, attribue `/state` et `/results` à `PUID:PGID`, puis bascule avec
   `setpriv`. `PUID=0` conserve root : cas du **Docker rootless**, où root du conteneur = utilisateur de
@@ -415,6 +417,8 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
   relancer en mode texte après un échec (effets de bord rejoués).
 - 2026-11-30 — Journal par `GET /oapi/jobs/{jobId}/logs` et membre `debug` (extensions hors norme), journaux dans
   `STATE_DIR/logs` et non dans le dossier du job, pour qu'ils ne soient servis que masqués.
+- 2026-11-30 — `7z` ajouté à l'image (`p7zip-full`) — des scripts de l'utilisateur décompressent des archives.
+  Codec RAR non inclus. Image non construite.
 
 ## 11. Questions ouvertes
 
