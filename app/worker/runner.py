@@ -18,6 +18,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+# Read before QGIS starts: it removes the variable from the process environment.
+_PASSWORD_FILE = os.environ.get("QGIS_AUTH_PASSWORD_FILE", "")
+
 
 def write(text: str, prefix: str = "") -> None:
     """One flushed write per message, so that the log stays ordered with native stderr output."""
@@ -62,8 +65,8 @@ def make_feedback() -> Any:
     return LogFeedback()
 
 
-def init_qgis(algorithms_dir: Path) -> Any:
-    """Same profile, settings and providers as `qgis_process` (connections, models, plugins)."""
+def create_application() -> Any:
+    """QgsApplication on the same profile and settings as `qgis_process`."""
     from qgis.core import QgsApplication
     from qgis.PyQt.QtCore import QCoreApplication, QSettings
 
@@ -79,6 +82,30 @@ def init_qgis(algorithms_dir: Path) -> Any:
     QgsApplication.setPrefixPath(os.environ.get("QGIS_PREFIX_PATH", "/usr"), True)
     app = QgsApplication([], False, profile)
     app.initQgis()
+    return app
+
+
+def unlock_authentication() -> None:
+    """Opens `qgis-auth.db` with the master password file, if any (no prompt is possible here)."""
+    from qgis.core import QgsApplication
+
+    path = _PASSWORD_FILE
+    if not path:
+        return
+    password = Path(path).read_text(encoding="utf-8").splitlines()[0].strip()
+    if not QgsApplication.authManager().setMasterPassword(password, True):
+        raise RuntimeError("Mot de passe principal refusé par qgis-auth.db")
+
+
+def init_qgis(algorithms_dir: Path) -> Any:
+    """Application with the providers of `qgis_process` (connections, models, plugins)."""
+    app = create_application()
+    from qgis.core import QgsApplication
+
+    try:
+        unlock_authentication()
+    except Exception as exc:  # noqa: BLE001 - jobs without authcfg must still run
+        write(str(exc), "WARNING: ")
 
     plugins = os.path.join(QgsApplication.pkgDataPath(), "python", "plugins")
     if plugins not in sys.path:

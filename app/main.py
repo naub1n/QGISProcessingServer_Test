@@ -18,6 +18,7 @@ from app.core.config import Settings
 from app.core.errors import install_handlers
 from app.registry import create_registry
 from app.scheduler.service import Scheduler
+from app.worker import auth_configs
 from app.worker.manager import JobManager
 from app.worker.store import JobStore
 
@@ -45,6 +46,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.results_dir.mkdir(parents=True, exist_ok=True)
         settings.algorithms_dir.mkdir(parents=True, exist_ok=True)
         app.state.settings = settings
+        # Avant toute initialisation de QGIS et tout job.
+        await run_in_threadpool(auth_configs.setup, settings)
         app.state.registry = create_registry(settings)
         app.state.store = JobStore(settings.db_path)
         app.state.jobs = JobManager(settings, app.state.store)

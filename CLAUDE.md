@@ -282,6 +282,8 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 | `SCHEDULER_TICK_SECONDS` | `15` | Période de vérification des échéances |
 | `SCHEDULE_MIN_INTERVAL_SECONDS` | `60` | Intervalle minimal d'une planification `everySeconds` |
 | `LOG_LEVEL` | `INFO` | Niveau de logs applicatifs |
+| `QGIS_AUTH_CONFIGS` | (vide) | Configurations d'authentification à écrire dans `qgis-auth.db` au démarrage : liste JSON `[{"id": "7 caractères", "username": "...", "password": "...", "name"?, "realm"?, "uri"?, "type"?: "basic"}]`. Seul `basic`. Ajoute ou met à jour, ne supprime jamais ; valeur invalide = démarrage refusé |
+| `QGIS_AUTH_PASSWORD_FILE` | `STATE_DIR/qgis-auth.pwd`, généré | Fichier du mot de passe principal de `qgis-auth.db` (variable lue aussi par QGIS) ; obligatoire avec un `qgis-auth.db` existant |
 | `PUID`, `PGID` | `10001` | Image Docker : UID/GID de l'API (`0` = root, Docker rootless), lus par l'entrypoint |
 | `TZ` | UTC dans l'image, `Europe/Paris` dans le compose | Fuseau horaire du serveur (cron, dates lues et renvoyées) ; sous Windows, fuseau du système |
 | `PUBLIC_BASE_URL` | (vide) | URL publique (`https://...`), **à renseigner derrière un reverse proxy TLS** ; sinon déduite de la requête |
@@ -422,11 +424,18 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
   `STATE_DIR/logs` et non dans le dossier du job, pour qu'ils ne soient servis que masqués.
 - 2026-11-30 — `7z` ajouté à l'image (`p7zip-full`) — des scripts de l'utilisateur décompressent des archives.
   Codec RAR non inclus. Image non construite.
+- 2026-11-30 — Configurations d'authentification `basic` déclarées par `QGIS_AUTH_CONFIGS` — demande utilisateur.
+  La variable est retirée de l'environnement avant de lancer les jobs ; l'écriture se fait dans un sous-process
+  (`app/worker/auth_configs.py`) sur le profil des jobs. Pas de suppression des configurations retirées de la
+  variable (la base peut en contenir d'autres, montées par l'utilisateur).
 - 2026-11-30 — Écarté : corriger au démarrage un `QGIS3.ini` mal encodé (nom de connexion accentué introuvable) —
   décision utilisateur : le service **part du principe que la configuration fournie est correcte** et ne la
   modifie pas pour la réparer.
 
 ## 11. Questions ouvertes
+
+- `QGIS_AUTH_CONFIGS` : vérifié avec QGIS 3.44 sous Windows (ajout, mise à jour, lecture par un job, mauvais mot
+  de passe principal). Non vérifié dans l'image Docker (présence des plugins de chiffrement QCA).
 
 - Lanceur PyQGIS (2026-11-30) : vérifié avec QGIS 3.44 sous Windows (script, modèle en échec, algorithme natif,
   connexion PostgreSQL lue dans le profil `QGIS_CUSTOM_CONFIG_PATH`). Non vérifié : image Docker 3.40.8,
@@ -476,6 +485,9 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 
 ## 12. Sécurité
 
+- Les configurations d'authentification sont **partagées** : tout modèle ou script du serveur peut les utiliser et
+  les déchiffrer. Le mot de passe principal généré est à côté de la base, et la variable reste lisible dans la
+  configuration du conteneur : donner à ces comptes les seuls droits nécessaires.
 - Publier un script Python = exécuter du code arbitraire : dossier `algorithms/` en écriture
   restreinte, exécution en sous-process avec utilisateur non privilégié, limites de
   temps/mémoire par job.

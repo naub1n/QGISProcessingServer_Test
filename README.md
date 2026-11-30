@@ -141,6 +141,43 @@ puis ajouter **l'un** de ces volumes au service `api` :
   depuis le conteneur (`localhost` y désigne le conteneur lui-même). Les chemins Windows du profil n'y existent pas.
 - Les mots de passe enregistrés dans une connexion figurent **en clair** dans `QGIS3.ini` : protéger le fichier et
   ne pas le versionner. Tout modèle ou script exécuté sur le serveur peut les lire, quel que soit l'utilisateur.
+- Les connexions par **configuration d'authentification** (`authcfg`) demandent en plus la configuration elle-même :
+  voir la section suivante.
+
+### Configurations d'authentification (`authcfg`)
+
+La variable `QGIS_AUTH_CONFIGS` déclare des configurations d'authentification, écrites à chaque démarrage dans
+la base `qgis-auth.db` du profil. **Seul le type `basic`** (utilisateur et mot de passe) est pris en charge.
+
+C'est une liste JSON, à définir hors du dépôt, par exemple dans `docker/.env` :
+
+```
+QGIS_AUTH_CONFIGS='[{"id":"pgbase1","name":"Base referentiels","username":"qgis_serveur","password":"..."}]'
+```
+
+| Champ | Obligatoire | Rôle |
+|---|---|---|
+| `id` | oui | 7 lettres ou chiffres ; **celui qu'utilisent les modèles et les connexions** (`authcfg`) |
+| `username` | oui | utilisateur |
+| `password` | non | mot de passe |
+| `name` | non | nom affiché (par défaut, l'`id`) |
+| `realm`, `uri` | non | champs facultatifs de la configuration QGIS |
+| `type` | non | `basic`, seule valeur acceptée |
+
+Le compose de référence transmet déjà la variable au conteneur. L'`id` d'une configuration existante sur un
+poste se lit dans QGIS : *Préférences > Options > Authentification*.
+
+- Les configurations sont **ajoutées ou mises à jour**, jamais supprimées : retirer une entrée de la variable ne
+  l'efface pas de la base.
+- Un format invalide ou un mot de passe principal refusé **empêche le démarrage** (voir les logs du conteneur).
+- La base est protégée par un **mot de passe principal** généré dans `/state/qgis-auth.pwd`. Si vous montez un
+  `qgis-auth.db` existant, écrire son mot de passe principal dans un fichier monté dans le conteneur et désigner
+  ce fichier par `QGIS_AUTH_PASSWORD_FILE`.
+- **Sécurité :** tout modèle ou script exécuté sur le serveur peut utiliser et déchiffrer ces configurations, quel
+  que soit l'utilisateur, et la variable reste lisible dans la configuration du conteneur. Donner à ces comptes
+  les seuls droits nécessaires.
+- Non vérifié dans l'image Docker (testé avec QGIS 3.44 sous Windows).
+
 > La page `/docs` charge Swagger UI depuis un CDN : elle ne s'affiche pas sur un réseau fermé.
 
 ## Authentification et droits
@@ -244,6 +281,8 @@ curl -i -X POST http://localhost:8000/schedules \
 | `ENABLED_PROVIDERS` | `native,gdal,model,script` | fournisseurs publiés |
 | `RESULTS_DIR` | `/results` | sorties des jobs |
 | `STATE_DIR` | `/state` | base SQLite et profil QGIS |
+| `QGIS_AUTH_CONFIGS` | (vide) | configurations d'authentification `basic` (JSON), voir plus haut |
+| `QGIS_AUTH_PASSWORD_FILE` | `/state/qgis-auth.pwd`, généré | mot de passe principal de `qgis-auth.db` |
 | `ADMIN_GROUPS` | (vide) | groupes administrateurs |
 | `AUTH_ENABLED` | `true` | `false` = développement, utilisateur anonyme administrateur |
 | `PUBLISH_ADMIN_ONLY` | `false` | publication réservée aux administrateurs |

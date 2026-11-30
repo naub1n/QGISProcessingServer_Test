@@ -24,6 +24,10 @@ services:
       TZ: "Europe/Paris"
       ENABLED_PROVIDERS: "native,gdal,model,script"
       MAX_CONCURRENT_JOBS: "2"
+      # Configurations d'authentification QGIS (type basic) écrites dans qgis-auth.db au démarrage. L'`id` est
+      # celui qu'utilisent les modèles (`authcfg`). Valeur à définir hors du dépôt (shell ou docker/.env) :
+      # [{"id":"pgbase1","name":"Base","username":"utilisateur","password":"..."}]
+      QGIS_AUTH_CONFIGS: "${QGIS_AUTH_CONFIGS:-}"
       ADMIN_GROUPS: "admin"          # groupes/rôles admin (liste séparée par des virgules, sensible à la casse)
       AUTH_ENABLED: "true"           # "false" = dev : sans X-Forwarded-User, utilisateur anonyme admin
       # "true" = seuls les admins publient des modèles/scripts. "false" = tout utilisateur authentifié
