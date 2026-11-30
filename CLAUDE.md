@@ -87,9 +87,11 @@ Client ──HTTP──> API FastAPI ──> File de jobs ──> Worker(s) QGIS
     pas y avoir de perte d'information structurelle. Le texte d'aide formaté, lui, est à
     reconstruire (`shortHelpString()` + descriptions des paramètres). Tout écart constaté
     (paramètre mal typé, valeurs enum, bornes, défauts...) est à consigner au §11.
-- **Workers** (`app/worker`) : exécutent `qgis_process` en sous-process (point de départ),
-  évolution possible vers workers PyQGIS persistants (voir §9, approche C) si la latence
-  l'exige. `QT_QPA_PLATFORM=offscreen` obligatoire.
+- **Workers** (`app/worker`) : un sous-process PyQGIS par job (`runner.py`, `python -m app.worker.runner`),
+  qui reprend le profil, les réglages et les providers de `qgis_process` et écrit un **journal complet**
+  (`STATE_DIR/logs/<jobId>.log`). Évolution possible vers des workers persistants (§9, approche C) si la
+  latence l'exige. `QT_QPA_PLATFORM=offscreen` obligatoire. **Ne pas revenir à `qgis_process run <id> -`** :
+  avec des entrées en JSON, il perd tous les messages (informations, avertissements, étapes des modèles).
 - **Planificateur** (`app/scheduler`) : transforme des *schedules* (cron/intervalle/one-shot)
   en jobs standards. Hors périmètre de la norme OGC (extension documentée, voir §6).
 - **Stockage d'état** : jobs, résultats, schedules. SQLite au départ, Postgres visé en prod.
@@ -105,7 +107,7 @@ app/
   api/          # landing/processes/jobs (montés sous /oapi), schedules (/schedules), misc (/, /health, /docs),
                 #   openapi.py (specs dynamiques /oapi/api et /schedules/api), inputs.py, common.py
   registry/     # base.py (cache/empreinte), mapping.py (QGIS->JSON Schema), qgis_backend.py, stub_backend.py
-  worker/       # store.py (SQLite : jobs + planifications, owner), manager.py (sous-process qgis_process)
+  worker/       # store.py (SQLite : jobs + planifications, owner), manager.py (sous-process), runner.py (exécution PyQGIS), logs.py (masquage)
   scheduler/    # rules.py (cron/intervalle/unique, heure locale), service.py (boucle, anti-chevauchement)
   core/         # config (env), errors (RFC 7807), auth (en-têtes du proxy, admin), clock (heure locale)
 algorithms/     # dossier monté en volume : native/gdal ne s'y trouvent pas ; contient
@@ -141,7 +143,14 @@ un bug, sauf décision consignée au §10.
 - `GET /jobs/{jobId}` — statut (`accepted`, `running`, `successful`, `failed`, `dismissed`),
   `progress`, `message`, `created`, `started`, `finished`, `updated`
 - `GET /jobs/{jobId}/results` — résultats
-- `DELETE /jobs/{jobId}` — annulation (`dismissed`) / suppression des résultats
+- `DELETE /jobs/{jobId}` — annulation (`dismissed`) / suppression des résultats et du journal
+
+**Extensions hors norme** (le plugin les utilise) :
+- `GET /jobs/{jobId}/logs` — journal en `text/plain` (authentification et cloisonnement du §13 ; 404 s'il n'y en a
+  pas). Lisible pendant l'exécution. Lien `rel: related` dans le document de statut.
+- Membre booléen `debug` (défaut `false`) du corps d'exécution (et des planifications) : `CPL_DEBUG`, niveau
+  de journal `ModelDebug` (sinon `Verbose`), traces Python. Renvoyé dans le statut quand il vaut `true`.
+- Les mots de passe sont masqués à la lecture du journal et dans `message` (`logs.py`, au mieux seulement).
 
 ### 5.2 Identifiant de processus : `<type>:<algorithme>`
 - `processId` = `<type>:<algorithme>` (ex. `native:buffer`, `gdal:cliprasterbyextent`,
@@ -200,7 +209,8 @@ La norme ne couvre pas la planification. Elle a **son propre endpoint racine `/s
 de `/oapi`**, pour ne pas interférer avec OGC API :
 - `GET/POST /schedules`, `GET/PUT/DELETE /schedules/{scheduleId}` (authentification et cloisonnement : §13)
 - **Implémenté** (2026-11-25). Corps d'une planification :
-  `{"processId": "native:buffer", "inputs": {...}, "schedule": {<une seule clé>}, "enabled": true, "title": "..."}`
+  `{"processId": "native:buffer", "inputs": {...}, "schedule": {<une seule clé>}, "enabled": true, "title": "...",
+  "debug": false}`
   avec `schedule` = `{"cron": "0 6 * * 1"}` (5 champs) **ou** `{"everySeconds": 3600}` (≥ `SCHEDULE_MIN_INTERVAL_SECONDS`)
   **ou** `{"at": "2026-12-01T06:00:00Z"}` (exécution unique, la planification se désactive ensuite).
   Les `inputs` sont validés à la création.
@@ -255,7 +265,7 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 | `RESULTS_DIR` | `/results` | Sorties des jobs (un sous-dossier par job) |
 | `STATE_DIR` | `/state` | Base SQLite des jobs et profil QGIS (`QGIS_CUSTOM_CONFIG_PATH`) |
 | `BACKEND` | `qgis` | `qgis` (prod) ou `stub` (dev/tests sans QGIS) |
-| `QGIS_PROCESS_BIN` | `qgis_process` | Binaire utilisé pour exécuter les jobs |
+| `QGIS_PYTHON_BIN` | interpréteur de l'API | Python (avec PyQGIS) qui exécute les jobs ; remplace `QGIS_PROCESS_BIN` |
 | `QGIS_PREFIX_PATH` | `/usr` | Préfixe d'installation de QGIS (PyQGIS) |
 | `JOB_TIMEOUT_SECONDS` | `3600` | Durée max d'un job |
 | `MAX_CONCURRENT_JOBS` | `2` | Jobs simultanés (sous-process) |
@@ -291,7 +301,7 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
   - Lancer l'API sans QGIS : `$env:BACKEND="stub"; uvicorn app.main:create_app --factory --reload`
     (le catalogue vient des `algorithms/**/*.stub.json`)
   - Lancer l'API avec QGIS (OSGeo4W) : `python-qgis-ltr.bat -m uvicorn app.main:create_app --factory`
-    avec `QGIS_PROCESS_BIN=C:\OSGeo4W\bin\qgis_process-qgis-ltr.bat` et `QGIS_PREFIX_PATH=C:\OSGeo4W\apps\qgis-ltr`
+    avec `QGIS_PREFIX_PATH=C:\OSGeo4W\apps\qgis-ltr`
   - Tests : `pytest` (backend stub, aucune dépendance à QGIS)
   - Image Docker (depuis la racine du dépôt) : `docker build -f docker/Dockerfile -t processing_server:dev .`
   ou `docker compose -f docker/docker-compose.yml up --build`
@@ -303,7 +313,8 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 | Approche | Statut | Motif |
 |---|---|---|
 | Plugin QGIS Desktop (in-process) | Écartée | Nécessite une session QGIS ouverte, pas un serveur |
-| **API FastAPI + `qgis_process` en sous-process** | **Retenue (jalon 1)** | Isolation totale, simple, compatible Windows/Docker |
+| API FastAPI + `qgis_process` en sous-process | Abandonnée (journal) | Isolation totale, mais messages perdus avec des entrées JSON |
+| **API FastAPI + lanceur PyQGIS, un sous-process par job** | **Retenue** | Isolation conservée, journal complet |
 | API + workers PyQGIS persistants | Évolution possible | Si la latence de démarrage (1–3 s/job) devient gênante |
 | pygeoapi | Écartée | Pas de rechargement à chaud (config et OpenAPI figés au démarrage) |
 | Plugin QGIS Server (`QgsServerOgcApi`) | Écartée | Modèle synchrone (jobs longs bloquants), cycle de vie contraint ; Py-QGIS-WPS (3liz) reste une référence |
@@ -398,8 +409,19 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 - 2026-11-30 — Enum décrits en `integer` ou `string` selon `usesStaticStrings` — les enum à chaînes statiques étaient
   impossibles à renseigner par l'API. Changement de format pour ces seules entrées (à reporter dans le plugin).
   Vérifié avec QGIS 3.44 local (description d'un modèle réel, `qgis_process`) ; non vérifié : image Docker 3.40.8.
+- 2026-11-30 — Jobs exécutés par un **lanceur PyQGIS** (`app/worker/runner.py`) à la place de `qgis_process` —
+  journal complet demandé par l'utilisateur ; `qgis_process` ne restitue aucun message avec des entrées JSON.
+  Écartés : lanceur réservé au mode debug ; mode texte de `qgis_process` (résultats et types JSON perdus) ;
+  relancer en mode texte après un échec (effets de bord rejoués).
+- 2026-11-30 — Journal par `GET /oapi/jobs/{jobId}/logs` et membre `debug` (extensions hors norme), journaux dans
+  `STATE_DIR/logs` et non dans le dossier du job, pour qu'ils ne soient servis que masqués.
 
 ## 11. Questions ouvertes
+
+- Lanceur PyQGIS (2026-11-30) : vérifié avec QGIS 3.44 sous Windows (script, modèle en échec, algorithme natif,
+  connexion PostgreSQL lue dans le profil `QGIS_CUSTOM_CONFIG_PATH`). Non vérifié : image Docker 3.40.8,
+  providers de plugins (GRASS), authentification QGIS (`authcfg`), modèles réels de l'utilisateur.
+- Journaux : pas de purge ni de taille maximale ; le masquage des secrets n'est pas exhaustif.
 
 - Un plugin configuré en OAuth2/Bearer suppose un proxy qui valide le jeton et pose les en-têtes : non
   vérifié.

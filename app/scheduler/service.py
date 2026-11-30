@@ -61,7 +61,9 @@ class Scheduler:
                 log.warning("Planification %s : processus inconnu %s", sid, schedule["process_id"])
                 updates["last_error"] = f"Processus inconnu : {schedule['process_id']}"
             else:
-                job_id = self._jobs.submit(desc, schedule["inputs"], schedule["owner"], sid)
+                job_id = self._jobs.submit(
+                    desc, schedule["inputs"], schedule["owner"], sid, schedule["debug"]
+                )
                 updates.update(last_run=fmt(now), last_job_id=job_id, last_error=None)
                 log.info("Planification %s : job %s créé", sid, job_id)
         self._store.update_schedule(sid, **updates)

@@ -35,7 +35,7 @@ pygeoapi posait trop de difficultés pour ce besoin :
 ## Fonctionnement
 
 ```
-Client ──HTTP──> API FastAPI ──> file de jobs ──> sous-process qgis_process ──> résultats
+Client ──HTTP──> API FastAPI ──> file de jobs ──> sous-process PyQGIS ──> résultats, journal
                     │  ▲
                     │  └── registre des algorithmes (introspection PyQGIS, rechargé à chaud)
                     ▼
@@ -45,7 +45,7 @@ Client ──HTTP──> API FastAPI ──> file de jobs ──> sous-process q
 - **Un seul conteneur**, basé sur l'image QGIS LTR (`qgis/qgis:3.40.8`).
 - L'API décrit les algorithmes par **introspection PyQGIS** : types, valeurs par défaut, énumérations et
   obligations sont déduits de QGIS, rien n'est écrit algorithme par algorithme.
-- Chaque job s'exécute dans un **process isolé** (`qgis_process`) : un plantage de QGIS n'arrête pas l'API.
+- Chaque job s'exécute dans un **process isolé** (un lanceur PyQGIS) : un plantage de QGIS n'arrête pas l'API.
   Le nombre de jobs simultanés est limité (`MAX_CONCURRENT_JOBS`).
 - Un modèle ou un script ajouté, modifié ou supprimé est visible **immédiatement**, y compris dans
   l'OpenAPI.
@@ -65,6 +65,7 @@ Client ──HTTP──> API FastAPI ──> file de jobs ──> sous-process q
 | `POST /oapi/processes/{id}/execution` | créer un job | oui |
 | `GET /oapi/jobs`, `/oapi/jobs/{jobId}` | liste et statut des jobs | oui |
 | `GET /oapi/jobs/{jobId}/results`, `/oapi/jobs/{jobId}/files/...` | résultats et fichiers produits | oui |
+| `GET /oapi/jobs/{jobId}/logs` | journal d'exécution (hors norme OGC) | oui |
 | `DELETE /oapi/jobs/{jobId}` | annuler ou supprimer un job | oui |
 | `POST /oapi/processes`, `PUT`/`DELETE /oapi/processes/{id}` | publier, remplacer, retirer un modèle ou un script | oui |
 | `GET`/`POST /schedules`, `GET`/`PUT`/`DELETE /schedules/{id}` | planifications (hors norme OGC) | oui |
@@ -156,6 +157,21 @@ curl http://localhost:8000/oapi/jobs/<jobID>/results
 ```
 
 Statuts : `accepted`, `running`, `successful`, `failed`, `dismissed`.
+
+### Journal d'exécution et mode debug
+
+```bash
+curl http://localhost:8000/oapi/jobs/<jobID>/logs
+```
+
+Le journal (texte) reprend les messages que QGIS affiche pendant un traitement : paramètres, étapes d'un
+modèle, informations, avertissements, erreurs. Il est lisible pendant l'exécution.
+
+Pour plus de détails, ajouter `"debug": true` au corps de l'exécution (ou de la planification) : traces
+GDAL (`CPL_DEBUG`), sorties des étapes d'un modèle et trace Python de l'erreur.
+
+Les mots de passe reconnus sont remplacés par `***`, **sans garantie d'exhaustivité** : relire un journal
+avant de le transmettre. Les journaux sont conservés dans `/state/logs` jusqu'à la suppression du job.
 
 ### Publier un modèle ou un script
 
@@ -253,6 +269,7 @@ Le code de la 0.2 reste disponible sous le tag `0.2`.
 ## Limites connues
 
 - Les champs `outputs`, `response` et `subscriber` d'une exécution sont ignorés.
+- Les journaux ne sont pas purgés automatiquement.
 - La progression d'un job passe de 0 à 100 sans étape intermédiaire.
 - Un redémarrage marque les jobs en cours `failed` ; une seule instance de l'API est possible.
 - Les autorisations ne se règlent pas algorithme par algorithme.

@@ -23,7 +23,7 @@ from app.registry.base import ProcessDescription
 from app.registry.publish import MAX_CONTENT_BYTES, PublishError, Reason, publish, unpublish
 
 from . import common
-from .inputs import normalize_inputs, validate_inputs
+from .inputs import normalize_inputs, parse_debug, validate_inputs
 
 router = APIRouter(tags=["Processes"])
 
@@ -202,10 +202,11 @@ async def execute(
     desc = await get_process_or_404(request, process_id)
     inputs = normalize_inputs(body.get("inputs") or {})
     validate_inputs(desc, inputs)
+    debug = parse_debug(body)
 
     manager = common.jobs(request)
     base = common.oapi_base(request)
-    job_id = manager.submit(desc, inputs, owner=user.name)
+    job_id = manager.submit(desc, inputs, owner=user.name, debug=debug)
 
     # Exécution TOUJOURS asynchrone (jobControlOptions = ["async-execute"]), avec ou sans `Prefer`.
     job = manager.store.get(job_id)

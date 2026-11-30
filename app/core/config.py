@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,7 +24,8 @@ class Settings:
     state_dir: Path = field(default_factory=lambda: Path(os.getenv("STATE_DIR", "./state")))
     # "qgis" (production) ou "stub" (dev/tests sans QGIS).
     backend: str = field(default_factory=lambda: os.getenv("BACKEND", "qgis"))
-    qgis_process_bin: str = field(default_factory=lambda: os.getenv("QGIS_PROCESS_BIN", "qgis_process"))
+    # Interpréteur qui exécute les jobs (doit pouvoir importer PyQGIS). Défaut : celui de l'API.
+    qgis_python_bin: str = field(default_factory=lambda: os.getenv("QGIS_PYTHON_BIN") or sys.executable)
     job_timeout_seconds: int = field(default_factory=lambda: int(os.getenv("JOB_TIMEOUT_SECONDS", "3600")))
     max_concurrent_jobs: int = field(default_factory=lambda: int(os.getenv("MAX_CONCURRENT_JOBS", "2")))
     # Intervalle mini (s) entre deux contrôles de l'empreinte du dossier algorithms/ (0 = à chaque requête).
@@ -52,6 +54,10 @@ class Settings:
     schedule_min_interval_seconds: int = field(
         default_factory=lambda: int(os.getenv("SCHEDULE_MIN_INTERVAL_SECONDS", "60"))
     )
+
+    @property
+    def logs_dir(self) -> Path:
+        return self.state_dir / "logs"
 
     @property
     def db_path(self) -> Path:

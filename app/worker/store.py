@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     inputs TEXT,
     results TEXT,
     schedule_id TEXT,
-    owner TEXT
+    owner TEXT,
+    debug INTEGER NOT NULL DEFAULT 0
 )
 """
 
@@ -50,7 +51,8 @@ CREATE TABLE IF NOT EXISTS schedules (
     next_run TEXT,
     last_run TEXT,
     last_job_id TEXT,
-    last_error TEXT
+    last_error TEXT,
+    debug INTEGER NOT NULL DEFAULT 0
 )
 """
 
@@ -81,19 +83,24 @@ class JobStore:
         cols = {r["name"] for r in self._db.execute("PRAGMA table_info(jobs)")}
         if "owner" not in cols:  # bases créées avant le cloisonnement : jobs visibles des admins seuls
             self._db.execute("ALTER TABLE jobs ADD COLUMN owner TEXT")
+        for table in ("jobs", "schedules"):
+            cols = {r["name"] for r in self._db.execute(f"PRAGMA table_info({table})")}
+            if "debug" not in cols:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN debug INTEGER NOT NULL DEFAULT 0")
 
     # ------------------------------------------------------------------ jobs
     def create(
-        self, process_id: str, digest: str, inputs: dict, owner: str, schedule_id: str | None = None
+        self, process_id: str, digest: str, inputs: dict, owner: str, schedule_id: str | None = None,
+        debug: bool = False,
     ) -> str:
         job_id = str(uuid.uuid4())
         t = now()
         with self._lock:
             self._db.execute(
                 "INSERT INTO jobs (job_id, process_id, process_digest, status, progress, created,"
-                " updated, inputs, schedule_id, owner) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " updated, inputs, schedule_id, owner, debug) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (job_id, process_id, digest, STATUS_ACCEPTED, 0, t, t, json.dumps(inputs),
-                 schedule_id, owner),
+                 schedule_id, owner, int(debug)),
             )
             self._db.commit()
         return job_id
@@ -140,21 +147,22 @@ class JobStore:
         d = dict(row)
         d["inputs"] = json.loads(d["inputs"]) if d.get("inputs") else {}
         d["results"] = json.loads(d["results"]) if d.get("results") else None
+        d["debug"] = bool(d.get("debug"))
         return d
 
     # ------------------------------------------------------------- schedules
     def create_schedule(
         self, owner: str, process_id: str, inputs: dict, rule: dict, enabled: bool,
-        next_run: str | None, title: str | None,
+        next_run: str | None, title: str | None, debug: bool = False,
     ) -> str:
         schedule_id = str(uuid.uuid4())
         t = now()
         with self._lock:
             self._db.execute(
                 "INSERT INTO schedules (schedule_id, owner, process_id, title, inputs, rule, enabled,"
-                " created, updated, next_run) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                " created, updated, next_run, debug) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                 (schedule_id, owner, process_id, title, json.dumps(inputs), json.dumps(rule),
-                 int(enabled), t, t, next_run),
+                 int(enabled), t, t, next_run, int(debug)),
             )
             self._db.commit()
         return schedule_id
@@ -163,8 +171,9 @@ class JobStore:
         for key in ("inputs", "rule"):
             if key in fields:
                 fields[key] = json.dumps(fields[key])
-        if "enabled" in fields:
-            fields["enabled"] = int(fields["enabled"])
+        for key in ("enabled", "debug"):
+            if key in fields:
+                fields[key] = int(fields[key])
         fields["updated"] = now()
         cols = ", ".join(f"{k}=?" for k in fields)
         with self._lock:
@@ -211,4 +220,5 @@ class JobStore:
         d["inputs"] = json.loads(d["inputs"]) if d.get("inputs") else {}
         d["rule"] = json.loads(d["rule"])
         d["enabled"] = bool(d["enabled"])
+        d["debug"] = bool(d["debug"])
         return d

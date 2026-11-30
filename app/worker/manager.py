@@ -1,4 +1,4 @@
-"""Gestionnaire de jobs : exécution asynchrone en sous-process (qgis_process) ou stub."""
+"""Gestionnaire de jobs : exécution asynchrone en sous-process (runner.py, PyQGIS) ou stub."""
 
 from __future__ import annotations
 
@@ -7,12 +7,14 @@ import json
 import logging
 import os
 import shutil
+from pathlib import Path
 from typing import Any
 
 from app.core.config import Settings
 from app.registry.base import ProcessDescription
 
 from . import store as st
+from .logs import redact
 from .store import JobStore
 
 log = logging.getLogger(__name__)
@@ -37,12 +39,17 @@ class JobManager:
     def job_dir(self, job_id: str):
         return self._s.results_dir / job_id
 
+    def log_path(self, job_id: str) -> Path:
+        """Hors de RESULTS_DIR : le journal n'est servi que masqué, par /jobs/{id}/logs."""
+        return self._s.logs_dir / f"{job_id}.log"
+
     # ------------------------------------------------------------------ API
     def submit(
-        self, desc: ProcessDescription, inputs: dict[str, Any], owner: str, schedule_id: str | None = None
+        self, desc: ProcessDescription, inputs: dict[str, Any], owner: str, schedule_id: str | None = None,
+        debug: bool = False,
     ) -> str:
-        job_id = self._store.create(desc.id, desc.digest, inputs, owner, schedule_id)
-        self._tasks[job_id] = asyncio.create_task(self._run(job_id, desc, dict(inputs)))
+        job_id = self._store.create(desc.id, desc.digest, inputs, owner, schedule_id, debug)
+        self._tasks[job_id] = asyncio.create_task(self._run(job_id, desc, dict(inputs), debug))
         return job_id
 
     def dismiss(self, job_id: str) -> None:
@@ -59,20 +66,22 @@ class JobManager:
             task.cancel()
         else:
             shutil.rmtree(self.job_dir(job_id), ignore_errors=True)
+            self.log_path(job_id).unlink(missing_ok=True)
             self._store.update(job_id, status=st.STATUS_DISMISSED, finished=st.now(), results=None)
 
     # ------------------------------------------------------------ exécution
-    async def _run(self, job_id: str, desc: ProcessDescription, inputs: dict[str, Any]) -> None:
+    async def _run(self, job_id: str, desc: ProcessDescription, inputs: dict[str, Any], debug: bool) -> None:
         try:
             async with self._sem:
                 if (self._store.get(job_id) or {}).get("status") == st.STATUS_DISMISSED:
                     return
                 self._store.update(job_id, status=st.STATUS_RUNNING, started=st.now(), progress=0)
                 inputs = self._with_destinations(job_id, desc, inputs)
+                self._s.logs_dir.mkdir(parents=True, exist_ok=True)
                 if self._s.backend == "stub":
-                    results = await self._run_stub(inputs)
+                    results = await self._run_stub(job_id, inputs, debug)
                 else:
-                    results = await self._run_qgis(job_id, desc.id, inputs)
+                    results = await self._run_qgis(job_id, desc.id, inputs, debug)
             self._store.update(
                 job_id, status=st.STATUS_SUCCESSFUL, finished=st.now(), progress=100, results=results
             )
@@ -98,42 +107,56 @@ class JobManager:
                 merged[name] = str(out_dir / f"{name}.{ext}")
         return merged
 
-    async def _run_stub(self, inputs: dict[str, Any]) -> dict[str, Any]:
-        delay = float(inputs.get("delay", 0) or 0)
-        await asyncio.sleep(delay)
+    async def _run_stub(self, job_id: str, inputs: dict[str, Any], debug: bool) -> dict[str, Any]:
+        text = f"Paramètres : {json.dumps(inputs)}\n" + ("mode debug\n" if debug else "")
+        self.log_path(job_id).write_text(text, encoding="utf-8")
+        await asyncio.sleep(float(inputs.get("delay", 0) or 0))
         if inputs.get("fail"):
             raise JobFailed("Échec demandé (stub)")
         return {"echo": inputs}
 
-    async def _run_qgis(self, job_id: str, algo_id: str, inputs: dict[str, Any]) -> dict[str, Any]:
-        env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
-        proc = await asyncio.create_subprocess_exec(
-            self._s.qgis_process_bin, "run", algo_id, "-",
-            stdin=asyncio.subprocess.PIPE,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            env=env,
-        )
+    async def _run_qgis(
+        self, job_id: str, algo_id: str, inputs: dict[str, Any], debug: bool
+    ) -> dict[str, Any]:
+        root = str(Path(__file__).resolve().parents[2])  # `app` must be importable by the runner
+        env = {
+            **os.environ,
+            "QT_QPA_PLATFORM": "offscreen",
+            "PYTHONUNBUFFERED": "1",
+            "PYTHONIOENCODING": "utf-8",
+            "PYTHONPATH": os.pathsep.join(p for p in (root, os.environ.get("PYTHONPATH")) if p),
+            "ALGORITHMS_DIR": str(self._s.algorithms_dir.resolve()),
+        }
+        log_file = self.log_path(job_id)
+        result_file = (self._s.logs_dir / f"{job_id}.result.json").resolve()
+        # The log is written directly to disk: complete even after a crash or a timeout.
+        with log_file.open("wb") as log_handle:
+            proc = await asyncio.create_subprocess_exec(
+                self._s.qgis_python_bin, "-m", "app.worker.runner", algo_id, str(result_file),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=log_handle,
+                stderr=log_handle,
+                env=env,
+            )
         self._procs[job_id] = proc
-        payload = json.dumps({"inputs": inputs}).encode()
+        payload = json.dumps({"inputs": inputs, "debug": debug}).encode()
         try:
-            out, err = await asyncio.wait_for(proc.communicate(payload), self._s.job_timeout_seconds)
+            await asyncio.wait_for(proc.communicate(payload), self._s.job_timeout_seconds)
+            return self._read_outcome(result_file, log_file, proc.returncode)
         except asyncio.TimeoutError:
             proc.kill()
             raise JobFailed(f"Délai dépassé ({self._s.job_timeout_seconds}s)") from None
-        if proc.returncode != 0:
-            tail = (err or out).decode(errors="replace")[-800:]
-            raise JobFailed(f"qgis_process a échoué (code {proc.returncode}): {tail}")
-        return self._parse_results(out.decode(errors="replace"))
+        finally:
+            result_file.unlink(missing_ok=True)
 
     @staticmethod
-    def _parse_results(stdout: str) -> dict[str, Any]:
-        """qgis_process peut écrire des logs avant le JSON : on isole le premier objet JSON."""
-        start = stdout.find("{")
-        if start < 0:
-            raise JobFailed("Sortie de qgis_process non JSON")
+    def _read_outcome(result_file: Path, log_file: Path, returncode: int | None) -> dict[str, Any]:
         try:
-            data, _ = json.JSONDecoder().raw_decode(stdout[start:])
-        except ValueError as exc:
-            raise JobFailed(f"Sortie de qgis_process illisible: {exc}") from exc
-        return data.get("results", data)
+            outcome = json.loads(result_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):  # crash: no result was written
+            tail = log_file.read_text(encoding="utf-8", errors="replace")[-2000:]
+            message = f"Le processus d'exécution s'est arrêté (code {returncode}) : {tail}"
+            raise JobFailed(redact(message)) from None
+        if "error" in outcome:
+            raise JobFailed(redact(f"L'exécution a échoué : {outcome['error'][-4000:]}"))
+        return outcome["results"]

@@ -15,7 +15,7 @@ from app.core.errors import INVALID_PARAMETER, NO_SUCH_PROCESS, NO_SUCH_SCHEDULE
 from app.scheduler.rules import first_run, fmt, parse_rule
 
 from . import common
-from .inputs import normalize_inputs, validate_inputs
+from .inputs import normalize_inputs, parse_debug, validate_inputs
 from .openapi import build_schedules_openapi
 
 router = APIRouter(prefix=common.SCHEDULES_PREFIX, tags=["Schedules"])
@@ -37,6 +37,7 @@ SCHEDULE_BODY = {
             },
         },
         "enabled": {"type": "boolean", "default": True},
+        "debug": {"type": "boolean", "default": False, "description": "Journal détaillé des jobs créés."},
     },
 }
 _BODY_DOC = {
@@ -54,6 +55,7 @@ def _view(s: dict[str, Any], base: str) -> dict[str, Any]:
         "inputs": s["inputs"],
         "schedule": {"at": clock.display(s["rule"]["at"])} if "at" in s["rule"] else s["rule"],
         "enabled": s["enabled"],
+        "debug": s["debug"],
         "created": clock.display(s["created"]),
         "updated": clock.display(s["updated"]),
         "nextRun": clock.display(s.get("next_run")),
@@ -96,7 +98,7 @@ async def _parse_body(request: Request, body: dict) -> dict[str, Any]:
     nxt = first_run(rule, datetime.now(timezone.utc)) if enabled else None
     return {
         "process_id": process_id, "inputs": inputs, "rule": rule, "enabled": enabled,
-        "title": title, "next_run": fmt(nxt) if nxt else None,
+        "title": title, "next_run": fmt(nxt) if nxt else None, "debug": parse_debug(body),
     }
 
 
@@ -132,7 +134,7 @@ async def create_schedule(
     store = request.app.state.store
     sid = store.create_schedule(
         user.name, data["process_id"], data["inputs"], data["rule"], data["enabled"],
-        data["next_run"], data["title"],
+        data["next_run"], data["title"], data["debug"],
     )
     base = common.schedules_base(request)
     return JSONResponse(

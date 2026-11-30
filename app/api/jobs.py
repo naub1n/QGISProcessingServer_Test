@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 
 from app.core.auth import User, current_user
 from app.core.errors import NO_SUCH_JOB, RESULT_NOT_READY, SERVER_ERROR, OgcError
+from app.worker.logs import read_redacted
 
 from . import common
 
@@ -56,6 +57,17 @@ def job_results(request: Request, job_id: str, user: User = Depends(current_user
         raise OgcError(404, RESULT_NOT_READY, "Result not ready", f"Statut: {job['status']}")
     manager = common.jobs(request)
     return common.results_document(job, common.oapi_base(request), manager.job_dir(job_id))
+
+
+@router.get("/jobs/{job_id}/logs", summary="Journal d'exécution d'un job (extension)")
+def job_logs(
+    request: Request, job_id: str, user: User = Depends(current_user)  # noqa: B008
+) -> StreamingResponse:
+    _job_or_404(request, job_id, user)
+    path = common.jobs(request).log_path(job_id)
+    if not path.is_file():
+        raise OgcError(404, RESULT_NOT_READY, "Log not available", "Aucun journal pour ce job")
+    return StreamingResponse(read_redacted(path), media_type="text/plain; charset=utf-8")
 
 
 @router.delete("/jobs/{job_id}", summary="Annule ou supprime un job")

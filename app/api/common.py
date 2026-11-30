@@ -72,7 +72,11 @@ def status_info(job: dict[str, Any], base: str) -> dict[str, Any]:
             doc[key] = job[key]
     if job.get("schedule_id"):
         doc["scheduleID"] = job["schedule_id"]
+    if job.get("debug"):
+        doc["debug"] = True
     doc["links"] = [link(f"{base}/jobs/{jid}", "self", title="Statut du job")]
+    if job.get("started") is not None and job["status"] != "dismissed":
+        doc["links"].append(link(f"{base}/jobs/{jid}/logs", "related", "text/plain", "Journal d'exécution"))
     if job["status"] == "successful":
         doc["links"].append(link(f"{base}/jobs/{jid}/results", REL_RESULTS, title="Résultats"))
     return doc

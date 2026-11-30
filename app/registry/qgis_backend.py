@@ -1,7 +1,7 @@
 """Backend PyQGIS : introspection des algorithmes en mémoire (jamais via qgis_process list/help).
 
 Toute interaction avec QGIS passe par UN SEUL thread dédié (objets QGIS non thread-safe).
-Aucune exécution de job ici : les jobs tournent dans des sous-process (app/worker).
+Aucune exécution de job ici : les jobs tournent dans des sous-process (app/worker/runner.py).
 """
 
 from __future__ import annotations
@@ -19,6 +19,17 @@ from .base import CachedRegistry, ProcessDescription
 from .mapping import json_safe, output_to_description, parameter_to_input
 
 log = logging.getLogger(__name__)
+
+
+def configure_folders(base: Path) -> None:
+    """Pointe les providers `model` et `script` vers ALGORITHMS_DIR (API et lanceur de jobs)."""
+    from processing.core.ProcessingConfig import ProcessingConfig  # type: ignore
+
+    for key, sub in (("MODELS_FOLDER", "models"), ("SCRIPTS_FOLDERS", "scripts")):  # pluriel côté scripts
+        const = getattr(ProcessingConfig, key, key)
+        folder = base / sub
+        folder.mkdir(parents=True, exist_ok=True)  # le validateur QGIS exige un dossier existant
+        ProcessingConfig.setSettingValue(const, str(folder.resolve()))
 
 
 class QgisRegistry(CachedRegistry):
@@ -83,18 +94,7 @@ class QgisRegistry(CachedRegistry):
         from processing.core.Processing import Processing  # type: ignore
 
         Processing.initialize()
-        self._configure_folders()
-
-    def _configure_folders(self) -> None:
-        """Pointe les providers `model` et `script` vers ALGORITHMS_DIR (à vérifier, CLAUDE.md §11)."""
-        from processing.core.ProcessingConfig import ProcessingConfig  # type: ignore
-
-        base = self._settings.algorithms_dir
-        for key, sub in (("MODELS_FOLDER", "models"), ("SCRIPTS_FOLDERS", "scripts")):  # pluriel côté scripts
-            const = getattr(ProcessingConfig, key, key)
-            folder = base / sub
-            folder.mkdir(parents=True, exist_ok=True)  # le validateur QGIS exige un dossier existant
-            ProcessingConfig.setSettingValue(const, str(folder.resolve()))
+        configure_folders(self._settings.algorithms_dir)
 
     def _load_in_qgis_thread(self) -> dict[str, ProcessDescription]:
         from qgis.core import QgsApplication

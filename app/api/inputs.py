@@ -22,6 +22,14 @@ def normalize_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def parse_debug(body: dict[str, Any]) -> bool:
+    """Membre `debug` (extension) des corps d'exécution et de planification."""
+    debug = body.get("debug", False)
+    if not isinstance(debug, bool):
+        raise OgcError(400, INVALID_PARAMETER, "Invalid request", "`debug` doit être un booléen")
+    return debug
+
+
 def validate_inputs(desc: ProcessDescription, inputs: dict[str, Any]) -> None:
     unknown = sorted(set(inputs) - set(desc.inputs))
     if unknown:

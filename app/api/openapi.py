@@ -37,6 +37,7 @@ def _execution_path(desc) -> dict[str, Any]:
             "inputs": inputs_schema,
             "outputs": {"type": "object", "additionalProperties": {"type": "object"}},
             "response": {"type": "string", "enum": ["document", "raw"], "default": "document"},
+            "debug": {"type": "boolean", "default": False, "description": "Extension : journal détaillé."},
         },
         "required": ["inputs"] if required else [],
     }
