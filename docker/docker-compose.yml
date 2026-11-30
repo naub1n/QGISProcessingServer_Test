@@ -39,6 +39,10 @@ services:
       - ../data:/data:ro            # données d'entrée
       - results:/results
       - state:/state
+      # Connexions et réglages QGIS (PostgreSQL, OGC...) : monter une COPIE du fichier QGIS3.ini ou du dossier
+      # du profil, en écriture (voir README, « Réglages QGIS »). L'un OU l'autre :
+      # - ./qgis/QGIS3.ini:/state/qgis/profiles/default/QGIS/QGIS3.ini
+      # - ./qgis/mon_profil:/state/qgis/profiles/default
 
 volumes:
   results:

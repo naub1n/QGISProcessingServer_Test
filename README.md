@@ -115,6 +115,32 @@ Pour ne pas répéter ces variables, les écrire dans `docker/.env` (`PUID=0` et
   root : à éviter.
 - Les données de `/data` doivent être lisibles par cet utilisateur.
 
+### Réglages QGIS : connexions PostgreSQL, OGC...
+
+Le serveur part d'un **profil QGIS vide**. Pour que les algorithmes retrouvent les connexions enregistrées
+(PostgreSQL, WMS, WFS, OGC API...) et les autres réglages, monter **le fichier `QGIS3.ini`** ou **le dossier
+du profil**. Dans le conteneur, le profil est `/state/qgis/profiles/default`.
+
+Sur un poste, le profil s'ouvre depuis QGIS : *Préférences > Profils utilisateurs > Ouvrir le dossier du profil
+actif*. Le fichier de réglages y est `QGIS/QGIS3.ini`. Copier le fichier ou le dossier dans `docker/qgis/`,
+puis ajouter **l'un** de ces volumes au service `api` :
+
+```yaml
+    volumes:
+      # le fichier de réglages seul
+      - ./qgis/QGIS3.ini:/state/qgis/profiles/default/QGIS/QGIS3.ini
+      # ou bien le dossier du profil complet
+      # - ./qgis/mon_profil:/state/qgis/profiles/default
+```
+
+- **Monter une copie**, pas le profil utilisé par QGIS sur le poste : le serveur écrit dans `QGIS3.ini` et, au
+  démarrage, attribue les fichiers montés sous `/state` à `PUID:PGID`.
+- **Pas de montage en lecture seule** (`:ro`) : le démarrage ou l'enregistrement des réglages échouerait.
+- Un fichier monté seul peut ne pas être réenregistré par QGIS ; en cas de problème, monter le dossier.
+- Les noms des connexions doivent être ceux qu'utilisent les modèles, et les serveurs doivent être joignables
+  depuis le conteneur (`localhost` y désigne le conteneur lui-même). Les chemins Windows du profil n'y existent pas.
+- Les mots de passe enregistrés dans une connexion figurent **en clair** dans `QGIS3.ini` : protéger le fichier et
+  ne pas le versionner. Tout modèle ou script exécuté sur le serveur peut les lire, quel que soit l'utilisateur.
 > La page `/docs` charge Swagger UI depuis un CDN : elle ne s'affiche pas sur un réseau fermé.
 
 ## Authentification et droits
@@ -232,7 +258,8 @@ curl -i -X POST http://localhost:8000/schedules \
 La liste complète est dans [CLAUDE.md](CLAUDE.md), section 7.
 
 Volumes : `/algorithms` (accessible en écriture à `PUID:PGID` pour publier par l'API), `/data`
-(données d'entrée), `/results`, `/state`.
+(données d'entrée), `/results`, `/state`. Réglages et connexions QGIS : voir
+[Réglages QGIS](#réglages-qgis--connexions-postgresql-ogc).
 
 ## Développement
 

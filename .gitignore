@@ -11,3 +11,5 @@ build/
 /results/
 /data/
 .env
+# Profil QGIS monté dans le conteneur (mots de passe)
+docker/qgis/

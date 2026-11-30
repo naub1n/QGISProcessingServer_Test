@@ -239,6 +239,9 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 - **Le contexte de build est la racine du dépôt** (le Dockerfile copie `app/` et `pyproject.toml`) :
   `docker build -f docker/Dockerfile -t processing_server:dev .` (et non `cd docker && docker build .`).
 - Variables obligatoires : `QT_QPA_PLATFORM=offscreen`, `QGIS_PREFIX_PATH`.
+- Connexions et réglages QGIS : le profil est `/state/qgis/profiles/default` ; l'utilisateur monte `QGIS3.ini` ou
+  le dossier du profil (copie, en écriture). Les jobs (`runner.py`) le lisent ; l'introspection de l'API ne
+  positionne pas ce chemin de réglages. `docker/qgis/` contient des secrets : ne jamais le versionner.
 - Outils système fournis aux scripts publiés : `7z` (paquet `p7zip-full`, sans le codec RAR). Un script qui en
   appelle un autre impose de l'ajouter au Dockerfile et ici.
 - Utilisateur de l'API **non-root par défaut**, choisi par `PUID`/`PGID`. Pas d'instruction `USER` :
@@ -419,6 +422,9 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
   `STATE_DIR/logs` et non dans le dossier du job, pour qu'ils ne soient servis que masqués.
 - 2026-11-30 — `7z` ajouté à l'image (`p7zip-full`) — des scripts de l'utilisateur décompressent des archives.
   Codec RAR non inclus. Image non construite.
+- 2026-11-30 — Écarté : corriger au démarrage un `QGIS3.ini` mal encodé (nom de connexion accentué introuvable) —
+  décision utilisateur : le service **part du principe que la configuration fournie est correcte** et ne la
+  modifie pas pour la réparer.
 
 ## 11. Questions ouvertes
 
