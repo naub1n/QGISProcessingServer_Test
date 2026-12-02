@@ -15,7 +15,7 @@ Il fonctionne avec le plugin QGIS
 > La version 0.3 est une **réécriture complète**. Les versions 0.1 et 0.2 reposaient sur **pygeoapi** et un
 > conteneur « worker » séparé ; la 0.3 est une application **FastAPI** sur mesure. La configuration, une
 > partie de l'API et le stockage changent : voir [Passer de la 0.2 à la 0.3](#passer-de-la-02-à-la-03).
-> Le plugin doit également être en version 0.3.
+> Le plugin doit porter le même numéro de version mineure que le serveur (0.4 avec 0.4).
 
 ## Pourquoi pygeoapi a été abandonné
 

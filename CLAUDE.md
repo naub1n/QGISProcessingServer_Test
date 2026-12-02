@@ -29,7 +29,7 @@ Plugin QGIS client : https://github.com/naub1n/QGISProcessingServerPlugin (son p
 - **Le serveur fait foi** pour le contrat d'API (`/oapi/api`, `/schedules/api`, ce fichier).
 - Tout changement de route, de format ou de code de réponse doit être signalé comme impactant le plugin et
   répercuté dans son tableau « API serveur ».
-- Les deux dépôts portent le même numéro de version mineure (0.3 avec 0.3).
+- Les deux dépôts portent le même numéro de version mineure (0.4 avec 0.4).
 
 ## 1. Objectif
 
@@ -455,6 +455,7 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 - 2026-12-01 — Le chemin de destination choisi par le client est respecté, limité à `OUTPUT_DIRS` — demande
   utilisateur (« ce n'est pas au serveur de le définir », chemin connu du serveur). Impacte le plugin, qui doit
   envoyer les destinations. Pas de cloisonnement par utilisateur dans ces dossiers.
+- 2026-12-02 — Version 0.4 des deux dépôts — décision utilisateur.
 
 ## 11. Questions ouvertes
 
