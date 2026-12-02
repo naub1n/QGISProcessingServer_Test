@@ -121,6 +121,23 @@ def parameter_to_input(
     return out
 
 
+def destination_to_input(
+    ptype: str, *, name: str, title: str, description: str = "", required: bool = False
+) -> dict[str, Any]:
+    """A destination may be chosen by the client (see OUTPUT_DIRS); otherwise the server fills it.
+
+    `required`: the server cannot fill it (a folder, which has no default extension).
+    """
+    hint = "Chemin absolu sur le serveur, dans un dossier autorisé."
+    return {
+        "title": title or name,
+        "description": " ".join(x for x in (description, hint) if x),
+        "minOccurs": 1 if required else 0,
+        "maxOccurs": 1,
+        "schema": {"type": "string", "x-qgis": {"parameterType": ptype, "destination": True}},
+    }
+
+
 def output_to_description(
     otype: str, *, name: str, title: str, description: str = "", default_extension: str | None = None
 ) -> dict[str, Any]:

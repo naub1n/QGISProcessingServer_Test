@@ -16,7 +16,7 @@ from typing import Any
 from app.core.config import Settings
 
 from .base import CachedRegistry, ProcessDescription
-from .mapping import json_safe, output_to_description, parameter_to_input
+from .mapping import destination_to_input, json_safe, output_to_description, parameter_to_input
 
 log = logging.getLogger(__name__)
 
@@ -147,7 +147,16 @@ class QgisRegistry(CachedRegistry):
 
         inputs: dict[str, dict[str, Any]] = {}
         for p in alg.parameterDefinitions():
-            if p.flags() & hidden or p.isDestination():
+            if p.flags() & hidden:
+                continue
+            if p.isDestination():
+                inputs[p.name()] = destination_to_input(
+                    p.type(),
+                    name=p.name(),
+                    title=p.description(),
+                    description=p.help() if hasattr(p, "help") else "",
+                    required=not p.flags() & optional and not p.defaultFileExtension(),
+                )
                 continue
             multiple = bool(p.allowMultiple()) if hasattr(p, "allowMultiple") else False
             is_int = False

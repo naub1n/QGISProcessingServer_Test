@@ -22,6 +22,8 @@ class Settings:
     )
     results_dir: Path = field(default_factory=lambda: Path(os.getenv("RESULTS_DIR", "./results")))
     state_dir: Path = field(default_factory=lambda: Path(os.getenv("STATE_DIR", "./state")))
+    # Dossiers du serveur où un client peut faire écrire une sortie (vide = aucun).
+    output_dirs: list[str] = field(default_factory=lambda: _env_list("OUTPUT_DIRS", ""))
     # "qgis" (production) ou "stub" (dev/tests sans QGIS).
     backend: str = field(default_factory=lambda: os.getenv("BACKEND", "qgis"))
     # Interpréteur qui exécute les jobs (doit pouvoir importer PyQGIS). Défaut : celui de l'API.

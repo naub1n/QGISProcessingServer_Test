@@ -15,7 +15,7 @@ from app.core.errors import INVALID_PARAMETER, NO_SUCH_PROCESS, NO_SUCH_SCHEDULE
 from app.scheduler.rules import first_run, fmt, parse_rule
 
 from . import common
-from .inputs import normalize_inputs, parse_debug, validate_inputs
+from .inputs import check_destinations, normalize_inputs, parse_debug, validate_inputs
 from .openapi import build_schedules_openapi
 
 router = APIRouter(prefix=common.SCHEDULES_PREFIX, tags=["Schedules"])
@@ -83,7 +83,7 @@ async def _parse_body(request: Request, body: dict) -> dict[str, Any]:
     raw_inputs = body.get("inputs") or {}
     if not isinstance(raw_inputs, dict):
         raise OgcError(400, INVALID_PARAMETER, "Invalid schedule", "`inputs` doit être un objet")
-    inputs = normalize_inputs(raw_inputs)
+    inputs = check_destinations(desc, normalize_inputs(raw_inputs), request.app.state.settings)
     validate_inputs(desc, inputs)
     try:
         rule = parse_rule(body.get("schedule"), request.app.state.settings.schedule_min_interval_seconds)

@@ -24,6 +24,9 @@ services:
       TZ: "Europe/Paris"
       ENABLED_PROVIDERS: "native,gdal,model,script"
       MAX_CONCURRENT_JOBS: "2"
+      # Dossiers où un client peut choisir d'écrire une sortie (vide = aucun). Ex. "/output", avec le volume
+      # ci-dessous, accessible en écriture à PUID:PGID.
+      OUTPUT_DIRS: "${OUTPUT_DIRS:-}"
       # Configurations d'authentification QGIS (type basic) écrites dans qgis-auth.db au démarrage. L'`id` est
       # celui qu'utilisent les modèles (`authcfg`). Valeur à définir hors du dépôt (shell ou docker/.env) :
       # [{"id":"pgbase1","name":"Base","username":"utilisateur","password":"..."}]
@@ -44,6 +47,7 @@ services:
       - ../algorithms:/algorithms
       - ../data:/data:ro            # données d'entrée
       - results:/results
+      # - ../output:/output          # sorties dont le chemin est choisi par le client
       - state:/state
       # Connexions et réglages QGIS (PostgreSQL, OGC...) : monter une COPIE du fichier QGIS3.ini ou du dossier
       # du profil, en écriture (voir README, « Réglages QGIS »). L'un OU l'autre :

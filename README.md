@@ -222,6 +222,11 @@ curl -i -X POST http://localhost:8000/oapi/processes/native:buffer/execution \
 L'exécution est **toujours asynchrone** : réponse `201`, en-tête `Location` vers le job. Les sorties non
 fournies sont écrites dans le dossier du job et proposées en liens dans les résultats.
 
+Pour choisir où écrire une sortie, donner son chemin dans `inputs` (ex. `"OUTPUT": "/output/tampon.gpkg"`).
+C'est un chemin **du serveur**, dans un dossier listé par `OUTPUT_DIRS`, dont le dossier parent existe ; il doit
+être accessible en écriture à `PUID:PGID`. Le résultat est alors renvoyé comme chemin, sans lien de
+téléchargement. Ces dossiers sont communs à tous les utilisateurs : un fichier existant peut être écrasé.
+
 ```bash
 curl http://localhost:8000/oapi/jobs/<jobID>
 curl http://localhost:8000/oapi/jobs/<jobID>/results
@@ -287,6 +292,7 @@ curl -i -X POST http://localhost:8000/schedules \
 | `ALGORITHMS_DIR` | `/algorithms` | dossier des modèles et scripts |
 | `ENABLED_PROVIDERS` | `native,gdal,model,script` | fournisseurs publiés |
 | `RESULTS_DIR` | `/results` | sorties des jobs |
+| `OUTPUT_DIRS` | (vide) | dossiers où un client peut choisir d'écrire une sortie |
 | `STATE_DIR` | `/state` | base SQLite et profil QGIS |
 | `QGIS_AUTH_CONFIGS` | (vide) | configurations d'authentification `basic` (JSON), voir plus haut |
 | `QGIS_AUTH_PASSWORD_FILE` | `/state/qgis-auth.pwd`, généré | mot de passe principal de `qgis-auth.db` |

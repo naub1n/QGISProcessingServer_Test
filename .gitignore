@@ -9,6 +9,7 @@ build/
 .ruff_cache/
 /state/
 /results/
+/output/
 /data/
 .env
 # Profil QGIS monté dans le conteneur (mots de passe)

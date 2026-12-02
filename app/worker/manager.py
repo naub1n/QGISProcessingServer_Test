@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import Settings
+from app.core.destinations import check_destination
 from app.registry.base import ProcessDescription
 
 from . import store as st
@@ -97,7 +98,16 @@ class JobManager:
             self._tasks.pop(job_id, None)
 
     def _with_destinations(self, job_id: str, desc: ProcessDescription, inputs: dict) -> dict:
-        """Les sorties non fournies sont écrites dans RESULTS_DIR/<jobId>/."""
+        """Les sorties non fournies sont écrites dans RESULTS_DIR/<jobId>/.
+
+        Les destinations fournies sont revérifiées : une planification peut dater d'une autre configuration.
+        """
+        for name, value in inputs.items():
+            if desc.inputs.get(name, {}).get("schema", {}).get("x-qgis", {}).get("destination"):
+                try:
+                    check_destination(value, self._s)
+                except ValueError as exc:
+                    raise JobFailed(f"{name} : {exc}") from exc
         out_dir = self.job_dir(job_id)
         out_dir.mkdir(parents=True, exist_ok=True)
         merged = dict(inputs)

@@ -23,7 +23,7 @@ from app.registry.base import ProcessDescription
 from app.registry.publish import MAX_CONTENT_BYTES, PublishError, Reason, publish, unpublish
 
 from . import common
-from .inputs import normalize_inputs, parse_debug, validate_inputs
+from .inputs import check_destinations, normalize_inputs, parse_debug, validate_inputs
 
 router = APIRouter(tags=["Processes"])
 
@@ -201,6 +201,7 @@ async def execute(
 ):
     desc = await get_process_or_404(request, process_id)
     inputs = normalize_inputs(body.get("inputs") or {})
+    inputs = check_destinations(desc, inputs, request.app.state.settings)
     validate_inputs(desc, inputs)
     debug = parse_debug(body)
 

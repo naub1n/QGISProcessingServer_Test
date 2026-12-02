@@ -174,6 +174,12 @@ un bug, sauf décision consignée au §10.
   transmise telle quelle, sans conversion.
 - Sorties : produites dans un répertoire de job, servies via `/jobs/{id}/results` ou liens
   `href` ; `outputTransmission`: `value` / `reference`.
+- **Destinations** (paramètres `isDestination()`) : annoncées dans `inputs` (`x-qgis.destination`), facultatives.
+  Un chemin fourni par le client est **respecté tel quel** (résolu) s'il est absolu, sous un dossier d'`OUTPUT_DIRS`,
+  hors `RESULTS_DIR`/`STATE_DIR`/`ALGORITHMS_DIR`, et si son dossier parent existe ; sinon 400 (revérifié au
+  lancement du job). Absent, vide ou `TEMPORARY_OUTPUT` : dossier du job. Un dossier de destination obligatoire,
+  que le serveur ne sait pas remplir, est `minOccurs: 1`. Les sorties hors du job sont renvoyées comme chemins.
+  Destinations en base de données (`ogr:`, `postgres:`...) non prises en charge.
 - Erreurs : format **Problem Details (RFC 7807)** conformément à la norme
   (`type`, `title`, `status`, `detail`), avec les codes d'erreur OGC (`no-such-process`,
   `no-such-job`, `invalid-parameter`, `result-not-ready`...).
@@ -278,6 +284,7 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 | `ALGORITHMS_DIR` | `/algorithms` | Dossier scanné pour modèles/scripts |
 | `ENABLED_PROVIDERS` | `native,gdal,model,script` | Providers publiés (ids QGIS d'origine) |
 | `RESULTS_DIR` | `/results` | Sorties des jobs (un sous-dossier par job) |
+| `OUTPUT_DIRS` | (vide) | Dossiers (liste séparée par des virgules) où un client peut choisir d'écrire une sortie |
 | `STATE_DIR` | `/state` | Base SQLite des jobs et profil QGIS (`QGIS_CUSTOM_CONFIG_PATH`) |
 | `BACKEND` | `qgis` | `qgis` (prod) ou `stub` (dev/tests sans QGIS) |
 | `QGIS_PYTHON_BIN` | interpréteur de l'API | Python (avec PyQGIS) qui exécute les jobs ; remplace `QGIS_PROCESS_BIN` |
@@ -445,6 +452,9 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 - 2026-11-30 — Écarté : corriger au démarrage un `QGIS3.ini` mal encodé (nom de connexion accentué introuvable) —
   décision utilisateur : le service **part du principe que la configuration fournie est correcte** et ne la
   modifie pas pour la réparer.
+- 2026-12-01 — Le chemin de destination choisi par le client est respecté, limité à `OUTPUT_DIRS` — demande
+  utilisateur (« ce n'est pas au serveur de le définir », chemin connu du serveur). Impacte le plugin, qui doit
+  envoyer les destinations. Pas de cloisonnement par utilisateur dans ces dossiers.
 
 ## 11. Questions ouvertes
 
@@ -508,6 +518,8 @@ de `/oapi`**, pour ne pas interférer avec OGC API :
 - Avec `PUBLISH_ADMIN_ONLY=false`, tout utilisateur authentifié peut exécuter du code sur le serveur (dès la
   publication, le script est chargé dans le process de l'API) : le **cloisonnement du §13.4 n'est alors plus
   une barrière de sécurité** (`/state` et `/results` sont lisibles par ce code).
+- `OUTPUT_DIRS` est partagé : tout utilisateur peut y écraser les fichiers des autres. Le contrôle porte sur le
+  paramètre, pas sur ce qu'écrit réellement un script.
 - Valider les chemins d'entrée/sortie (pas de traversée de répertoires, liste blanche de
   racines autorisées).
 - Aucun secret dans l'image ni dans le dépôt ; configuration par variables d'environnement.
